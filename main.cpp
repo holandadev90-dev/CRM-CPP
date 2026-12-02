@@ -67,10 +67,19 @@ int main()
     (void)io;
     ImGui::StyleColorsDark();
 
-    // 1. Inicializa os backends PRIMEIRO
+    // Fonte principal para textos e acentos
+    io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16.0f);
+
+    // Mescla a fonte de emojis do Windows na mesma fonte (carrega todos os ícones sob demanda)
+    ImFontConfig config;
+    config.MergeMode = true;
+    config.PixelSnapH = true;
+
+    io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguiemj.ttf", 16.0f, &config);
+
+    // Inicializa os backends (o próprio OpenGL3 constrói a fonte automaticamente agora)
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 130");
-
     // 2. Agora o contexto OpenGL está pronto para carregar as fotos dos temas
     CarregarFundosTemas();
     AplicarTema(TEMA_DARK_BARBER);
@@ -86,45 +95,15 @@ int main()
         // 2. Renderização das janelas principais do ImGui
         if (!usuarioLogado)
         {
-            ImGui::SetNextWindowSize(ImVec2(350, 220), ImGuiCond_FirstUseEver);
-            ImGui::SetNextWindowPos(ImVec2(200, 150), ImGuiCond_FirstUseEver);
-
-            if (ImGui::Begin("Login - CRM", NULL, ImGuiWindowFlags_NoCollapse))
-            {
-                ImGui::Text("Faca seu login para continuar:");
-                ImGui::Spacing();
-
-                ImGui::InputText("Usuario", loginUsuario, IM_ARRAYSIZE(loginUsuario));
-                ImGui::InputText("Senha", loginSenha, IM_ARRAYSIZE(loginSenha), ImGuiInputTextFlags_Password);
-                ImGui::Spacing();
-
-                if (ImGui::Button("Entrar", ImVec2(120, 30)))
-                {
-                    std::string cargoTemp = "";
-                    std::string nomeExibicaoTemp = "";
-
-                    if (autenticarUsuarioCompleto(loginUsuario, loginSenha, cargoTemp, nomeExibicaoTemp))
-                    {
-                        usuarioLogado = true;
-                        cargoAtual = cargoTemp;
-                        nomeExibicaoAtual = nomeExibicaoTemp;
-                        usuarioLogadoId = obterIdUsuarioPorUsername(loginUsuario);
-                        tipoNegocioAtual = obterTipoNegocioPorUsername(loginUsuario);
-                        strcpy(mensagemErro, "");
-                    }
-                    else
-                    {
-                        strcpy(mensagemErro, "Usuario ou senha incorretos!");
-                    }
-                }
-
-                if (strlen(mensagemErro) > 0)
-                {
-                    ImGui::Spacing();
-                    ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", mensagemErro);
-                }
-            }
-            ImGui::End();
+            RenderizarTelaLogin(
+                loginUsuario, sizeof(loginUsuario),
+                loginSenha, sizeof(loginSenha),
+                usuarioLogado,
+                cargoAtual,
+                nomeExibicaoAtual,
+                usuarioLogadoId,
+                tipoNegocioAtual,
+                mensagemErro);
         }
         else
         {
@@ -159,7 +138,7 @@ int main()
             ImGui::SameLine();
             ImGui::SetCursorPosX(larguraJanela - larguraBotao - margemDireita);
 
-            if (ImGui::Button("? Gerenciar Estoque", ImVec2(210.0f, 30.0f)))
+            if (ImGui::Button("\xF0\x9F\x93\xA6 Gerenciar Estoque", ImVec2(210.0f, 30.0f)))
             {
                 bool estavaAberto = showProdutosWindow;
                 FecharTodasAsJanelasExclusivas();
