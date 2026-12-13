@@ -40,6 +40,13 @@ struct ItemEstoqueCombo
     int qtdEstoque;
 };
 
+struct ServicoCatalogoItem
+{
+    int id;
+    std::string nome;
+    double valor;
+};
+
 // Variáveis globais para armazenar o estado do sistema
 std::map<int, std::vector<ItemComandaLancado>> g_ComandasPorCadeira;
 
@@ -53,6 +60,8 @@ std::vector<RegistroHistorico> listaHistoricoCadeira;
 float faturamentoTotalHistorico = 0.0f;
 
 float faturamentoDiarioCadeira = 0.0f;
+
+static bool g_abrirModalCatalogoServicos = false;
 
 std::string ObterDataAtualTelas()
 {
@@ -84,8 +93,20 @@ GLuint ObterOuCarregarTextura(const std::string &caminhoArquivo)
 
     return textureID;
 }
+
 // ========================== FUNÇÕES DA CADEIRA E BARBEIRO ==========================
 // ===================================================================================
+
+// Função auxiliar pequena para deixar o título do card em maiúsculas com acentuação segura
+static std::string ParaMaiusculoPT(std::string texto)
+{
+    for (char &c : texto)
+    {
+        c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+    }
+    return texto;
+}
+
 void CadeirasBarber()
 {
     time_t agora = time(0);
@@ -94,19 +115,28 @@ void CadeirasBarber()
     sprintf(bufferDataHoje, "%04d-%02d-%02d", 1900 + ltm->tm_year, 1 + ltm->tm_mon, ltm->tm_mday);
     std::string dataHojeStr(bufferDataHoje);
 
-    // --- BUSCAR BARBEIROS ---
+    // Termos dinâmicos configurados para esta conta (com fallback seguro)
+    std::string termoPosto = ctx.nomePosto.empty() ? "Estacao" : ctx.nomePosto;
+    std::string termoProf = ctx.nomeProfissional.empty() ? "Profissional" : ctx.nomeProfissional;
+    std::string termoPostoMaiusculo = ParaMaiusculoPT(termoPosto);
+
+    // --- BUSCAR PROFISSIONAIS / POSTOS ISOLADOS POR CONTA ---
     struct BarbeiroInfoLocal
     {
         int id;
+        int numeroOrdem; // Mantém o número real da estação mesmo quando filtrado
         std::string nome;
         std::string fotoPath;
     };
 
     std::vector<BarbeiroInfoLocal> listaBarbeiros;
-    const char *sqlSelectBarbeiros = "SELECT id, nome, foto_path FROM barbeiros;";
+    const char *sqlSelectBarbeiros = "SELECT id, nome, foto_path FROM barbeiros WHERE usuario_id = ?;";
     sqlite3_stmt *stmtBarbeiros = nullptr;
     if (sqlite3_prepare_v2(db, sqlSelectBarbeiros, -1, &stmtBarbeiros, nullptr) == SQLITE_OK)
     {
+        sqlite3_bind_int(stmtBarbeiros, 1, ctx.usuarioLogadoId);
+
+        int contadorOrdem = 1;
         while (sqlite3_step(stmtBarbeiros) == SQLITE_ROW)
         {
             int id = sqlite3_column_int(stmtBarbeiros, 0);
@@ -114,28 +144,67 @@ void CadeirasBarber()
             const unsigned char *foto = sqlite3_column_text(stmtBarbeiros, 2);
 
             listaBarbeiros.push_back({id,
+                                      contadorOrdem++,
                                       nome ? std::string((const char *)nome) : "",
                                       foto ? std::string((const char *)foto) : ""});
         }
         sqlite3_finalize(stmtBarbeiros);
     }
 
-    // --- BARRA SUPERIOR ---
+    // Estado do filtro rápido por sessão (0 = Mostrar Todas)
+    static int filtroBarbeiroId = 0;
+    static int ultimoUsuarioFiltro = -1;
+    if (ultimoUsuarioFiltro != ctx.usuarioLogadoId)
+    {
+        filtroBarbeiroId = 0;
+        ultimoUsuarioFiltro = ctx.usuarioLogadoId;
+    }
+
+    // Valida se o ID filtrado ainda existe (caso a cadeira tenha sido excluída)
+    if (filtroBarbeiroId != 0)
+    {
+        bool encontrado = false;
+        for (const auto &b : listaBarbeiros)
+        {
+            if (b.id == filtroBarbeiroId)
+            {
+                encontrado = true;
+                break;
+            }
+        }
+        if (!encontrado)
+            filtroBarbeiroId = 0;
+    }
+
+    // --- BARRA SUPERIOR RESPONSIVA ---
+    float larguraTotalBarra = ImGui::GetContentRegionAvail().x;
+    float espacamentoBarra = ImGui::GetStyle().ItemSpacing.x;
+    bool modoTelaEstreita = (larguraTotalBarra < 520.0f);
+
+    std::string labelBtnAdd = "+ Adicionar " + termoPosto + "##btnMainAdd";
+    float larguraBtnAdd = modoTelaEstreita
+                              ? larguraTotalBarra
+                              : std::max(165.0f, ImGui::CalcTextSize(("+ Adicionar " + termoPosto).c_str()).x + 28.0f);
+
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.6f, 0.3f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.7f, 0.4f, 1.0f));
 
-    if (ImGui::Button("+ Adicionar Cadeira##btnMainAdd", ImVec2(160, 30)))
+    if (ImGui::Button(labelBtnAdd.c_str(), ImVec2(larguraBtnAdd, 32)))
     {
         FecharTodasAsJanelasExclusivas();
         ctx.modalAdicionar = true;
     }
     ImGui::PopStyleColor(2);
 
-    ImGui::SameLine();
+    if (!modoTelaEstreita)
+        ImGui::SameLine();
+
+    float larguraBtnPix = modoTelaEstreita ? (larguraTotalBarra - espacamentoBarra) * 0.5f : 135.0f;
+
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.4f, 0.7f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.5f, 0.8f, 1.0f));
 
-    if (ImGui::Button("Configurar Pix##btnConfigPix", ImVec2(130, 30)))
+    if (ImGui::Button("Configurar Pix##btnConfigPix", ImVec2(larguraBtnPix, 32)))
     {
         FecharTodasAsJanelasExclusivas();
         ctx.modalConfigPix = true;
@@ -143,383 +212,428 @@ void CadeirasBarber()
     ImGui::PopStyleColor(2);
 
     ImGui::SameLine();
+    float larguraBtnVerPix = modoTelaEstreita ? (larguraTotalBarra - espacamentoBarra) * 0.5f : 155.0f;
+
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.50f, 0.10f, 1.0f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.60f, 0.20f, 1.0f));
 
-    if (ImGui::Button("📱 Ver / Copiar Pix##btnVerPix", ImVec2(150, 30)))
+    if (ImGui::Button("📱 Ver / Copiar Pix##btnVerPix", ImVec2(larguraBtnVerPix, 32)))
     {
         FecharTodasAsJanelasExclusivas();
         ctx.modalReceberPix = true;
     }
     ImGui::PopStyleColor(2);
 
+    // --- BARRA DE FILTRO RÁPIDO (IDEAL PARA USO COMPARTILHADO NO CELULAR / BALCÃO) ---
+    if (listaBarbeiros.size() > 1)
+    {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.10f, 0.14f, 0.85f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+
+        if (ImGui::BeginChild("barra_filtro_estacoes", ImVec2(-1.0f, 40.0f), true, ImGuiWindowFlags_HorizontalScrollbar))
+        {
+            ImGui::SetCursorPosY((40.0f - 26.0f) * 0.5f);
+
+            // Botão "Todas"
+            bool todasAtivo = (filtroBarbeiroId == 0);
+            ImGui::PushStyleColor(ImGuiCol_Button, todasAtivo ? ImVec4(0.18f, 0.62f, 0.35f, 1.0f) : ImVec4(0.16f, 0.20f, 0.27f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, todasAtivo ? ImVec4(0.24f, 0.72f, 0.42f, 1.0f) : ImVec4(0.24f, 0.30f, 0.40f, 1.0f));
+            if (ImGui::Button("Todas##filtro_todas", ImVec2(72.0f, 26.0f)))
+            {
+                filtroBarbeiroId = 0;
+            }
+            ImGui::PopStyleColor(2);
+
+            // Botões individuais por estação/profissional
+            for (const auto &b : listaBarbeiros)
+            {
+                ImGui::SameLine(0.0f, 6.0f);
+                bool ativo = (filtroBarbeiroId == b.id);
+
+                std::string labelFiltro = std::to_string(b.numeroOrdem) + " - " + (b.nome.empty() ? termoPosto : b.nome) + "##filtro_" + std::to_string(b.id);
+                float largBtnFiltro = std::max(85.0f, ImGui::CalcTextSize((std::to_string(b.numeroOrdem) + " - " + b.nome).c_str()).x + 22.0f);
+
+                ImGui::PushStyleColor(ImGuiCol_Button, ativo ? ImVec4(0.18f, 0.62f, 0.35f, 1.0f) : ImVec4(0.16f, 0.20f, 0.27f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ativo ? ImVec4(0.24f, 0.72f, 0.42f, 1.0f) : ImVec4(0.24f, 0.30f, 0.40f, 1.0f));
+                if (ImGui::Button(labelFiltro.c_str(), ImVec2(largBtnFiltro, 26.0f)))
+                {
+                    filtroBarbeiroId = b.id;
+                }
+                ImGui::PopStyleColor(2);
+            }
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+    }
+
+    ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
 
-    // --- GRID DE CADEIRAS ---
-    if (listaBarbeiros.empty())
+    // Monta a lista efetiva que será renderizada na tela (todas ou apenas a filtrada)
+    std::vector<BarbeiroInfoLocal> listaExibicao;
+    for (const auto &b : listaBarbeiros)
     {
-        ImGui::TextDisabled("Nenhuma cadeira/barbeiro cadastrada. Clique em '+ Adicionar Cadeira'.");
+        if (filtroBarbeiroId == 0 || b.id == filtroBarbeiroId)
+            listaExibicao.push_back(b);
+    }
+
+    // --- GRID RESPONSIVO + ISOLAMENTO VERTICAL NO CELULAR ---
+    if (listaExibicao.empty())
+    {
+        ImGui::TextDisabled("Nenhum registro cadastrado (%s / %s). Clique em '+ Adicionar %s'.",
+                            termoPosto.c_str(), termoProf.c_str(), termoPosto.c_str());
     }
     else
     {
-        int totalColunas = std::max(1, (int)listaBarbeiros.size());
-        ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_RowBg;
+        int totalItens = (int)listaExibicao.size();
+        float larguraDisponivel = ImGui::GetContentRegionAvail().x;
+        float espacamento = 16.0f;
 
-        if (ImGui::BeginTable("TabelaCadeirasBarbearia", totalColunas, flags))
+        // Parâmetros confortáveis para celular, notebook e monitor grande
+        float larguraMinCard = 290.0f;
+        float larguraMaxCard = 410.0f;
+
+        int colunasQueCabem = (int)((larguraDisponivel + espacamento) / (larguraMinCard + espacamento));
+        if (colunasQueCabem < 1)
+            colunasQueCabem = 1;
+
+        int colunasNaLinha = std::min(totalItens, colunasQueCabem);
+        float larguraCard = (larguraDisponivel - (espacamento * (colunasNaLinha - 1))) / colunasNaLinha;
+
+        if (larguraCard > larguraMaxCard)
+            larguraCard = larguraMaxCard;
+
+        if (larguraDisponivel < larguraMinCard)
+            larguraCard = std::max(240.0f, larguraDisponivel);
+
+        // Centraliza o bloco de cards se sobrar espaço lateral
+        float larguraTotalBloco = (larguraCard * colunasNaLinha) + (espacamento * (colunasNaLinha - 1));
+        float margemEsquerdaBloco = (larguraDisponivel > larguraTotalBloco) ? (larguraDisponivel - larguraTotalBloco) * 0.5f : 0.0f;
+        float posXInicial = ImGui::GetCursorPosX() + margemEsquerdaBloco;
+
+        float alturaCard = 365.0f;
+
+        // Respiro vertical generoso no celular (1 coluna) para não mostrar o card de baixo
+        float alturaDisponivelViewport = ImGui::GetContentRegionAvail().y;
+        float espacamentoVertical = (colunasNaLinha == 1)
+                                        ? std::max(140.0f, (alturaDisponivelViewport - alturaCard) * 0.85f)
+                                        : 20.0f;
+
+        for (size_t i = 0; i < listaExibicao.size(); i++)
         {
-            // Aumentada a altura da linha da tabela para acomodar o card vertical estilo smartphone (400px)
-            ImGui::TableNextRow(ImGuiTableRowFlags_None, 350.0f);
+            int colunaAtual = (int)(i % colunasNaLinha);
 
-            for (size_t i = 0; i < listaBarbeiros.size(); i++)
+            if (colunaAtual == 0)
             {
-                int barbeiroID = listaBarbeiros[i].id;
-                ImGui::TableNextColumn();
-                ImGui::PushID(barbeiroID);
+                if (i > 0)
+                    ImGui::Dummy(ImVec2(0.0f, espacamentoVertical));
+                ImGui::SetCursorPosX(posXInicial);
+            }
+            else
+            {
+                ImGui::SameLine(0.0f, espacamento);
+            }
 
-                // 1. LER O STATUS ATUAL DO BARBEIRO ANTES DE DEFINIR OS ESTILOS
-                std::string statusAtualStr = "Livre";
-                std::string sqlStatus = "SELECT status_atendimento FROM barbeiros WHERE id = " + std::to_string(barbeiroID) + ";";
-                sqlite3_stmt *stmtStatus;
-                if (sqlite3_prepare_v2(db, sqlStatus.c_str(), -1, &stmtStatus, nullptr) == SQLITE_OK)
+            int barbeiroID = listaExibicao[i].id;
+            ImGui::PushID(barbeiroID);
+
+            // 1. LER O STATUS ATUAL DO PROFISSIONAL ANTES DE DEFINIR OS ESTILOS
+            std::string statusAtualStr = "Livre";
+            std::string sqlStatus = "SELECT status_atendimento FROM barbeiros WHERE id = " + std::to_string(barbeiroID) + ";";
+            sqlite3_stmt *stmtStatus = nullptr;
+            if (sqlite3_prepare_v2(db, sqlStatus.c_str(), -1, &stmtStatus, nullptr) == SQLITE_OK)
+            {
+                if (sqlite3_step(stmtStatus) == SQLITE_ROW)
                 {
-                    if (sqlite3_step(stmtStatus) == SQLITE_ROW)
+                    const unsigned char *val = sqlite3_column_text(stmtStatus, 0);
+                    if (val)
+                        statusAtualStr = reinterpret_cast<const char *>(val);
+                }
+                sqlite3_finalize(stmtStatus);
+            }
+
+            bool temAtrasado = ChecarAgendamentoAtrasado(db, barbeiroID);
+            bool temAtendimentoIniciado = false;
+            std::string sqlTolerancia = "SELECT 1 FROM agendamentos WHERE barbeiro_id = ? "
+                                        "AND datetime(data_hora) <= datetime('now', 'localtime') "
+                                        "AND datetime(data_hora) >= datetime('now', 'localtime', '-10 minutes') LIMIT 1;";
+            sqlite3_stmt *stmtTol = nullptr;
+            if (sqlite3_prepare_v2(db, sqlTolerancia.c_str(), -1, &stmtTol, nullptr) == SQLITE_OK)
+            {
+                sqlite3_bind_int(stmtTol, 1, barbeiroID);
+                if (sqlite3_step(stmtTol) == SQLITE_ROW)
+                {
+                    temAtendimentoIniciado = true;
+                }
+                sqlite3_finalize(stmtTol);
+            }
+
+            bool estaAtrasado = temAtrasado || (statusAtualStr == "Atrasado" || statusAtualStr == "atrasado");
+            bool estaEmAtendimento = !estaAtrasado && (temAtendimentoIniciado || statusAtualStr == "Ocupado" || statusAtualStr == "Em Atendimento");
+            bool estaLivre = !estaAtrasado && !estaEmAtendimento && (statusAtualStr == "Livre" || statusAtualStr == "livre");
+
+            // 2. DEFINIR A COR DA BORDA COM BASE NO STATUS
+            ImVec4 corBordaDinamica;
+            if (estaAtrasado)
+                corBordaDinamica = ImVec4(1.0f, 0.25f, 0.25f, 0.95f); // Vermelho Alerta
+            else if (estaEmAtendimento)
+                corBordaDinamica = ImVec4(0.95f, 0.70f, 0.15f, 0.95f); // Amarelo/Dourado Atendimento
+            else
+                corBordaDinamica = ImVec4(0.20f, 0.85f, 0.40f, 0.95f); // Verde Livre
+
+            // 3. APLICAR OS ESTILOS DA BORDA E DO CONTAINER
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 2.5f);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+            ImGui::PushStyleColor(ImGuiCol_Border, corBordaDinamica);
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.07f, 0.10f, 0.95f));
+
+            std::string idContainerCadeira = "container_cadeira_" + std::to_string(barbeiroID);
+            if (ImGui::BeginChild(idContainerCadeira.c_str(), ImVec2(larguraCard, alturaCard), true, ImGuiWindowFlags_NoScrollbar))
+            {
+                // Renderizar foto no fundo do card (se houver)
+                if (!listaExibicao[i].fotoPath.empty())
+                {
+                    GLuint texID = ObterOuCarregarTextura(listaExibicao[i].fotoPath);
+                    if (texID != 0)
                     {
-                        const unsigned char *val = sqlite3_column_text(stmtStatus, 0);
-                        if (val)
-                            statusAtualStr = reinterpret_cast<const char *>(val);
+                        ImVec2 minPos = ImGui::GetWindowPos();
+                        ImVec2 maxPos = ImVec2(minPos.x + ImGui::GetWindowWidth(), minPos.y + ImGui::GetWindowHeight());
+                        ImU32 corFotoDestaque = IM_COL32(255, 255, 255, 110);
+
+                        ImGui::GetWindowDrawList()->AddImage(
+                            (void *)(intptr_t)texID,
+                            minPos,
+                            maxPos,
+                            ImVec2(0, 0),
+                            ImVec2(1, 1),
+                            corFotoDestaque);
                     }
-                    sqlite3_finalize(stmtStatus);
                 }
 
-                bool temAtrasado = ChecarAgendamentoAtrasado(db, barbeiroID);
-                bool temAtendimentoIniciado = false;
-                std::string sqlTolerancia = "SELECT 1 FROM agendamentos WHERE barbeiro_id = ? "
-                                            "AND datetime(data_hora) <= datetime('now', 'localtime') "
-                                            "AND datetime(data_hora) >= datetime('now', 'localtime', '-10 minutes') LIMIT 1;";
-                sqlite3_stmt *stmtTol = nullptr;
-                if (sqlite3_prepare_v2(db, sqlTolerancia.c_str(), -1, &stmtTol, nullptr) == SQLITE_OK)
+                std::string proximoCliente = buscarProximoAgendamento(db, barbeiroID, dataHojeStr);
+
+                // ==========================================
+                // CONTEÚDO VISUAL INTERNO DO POSTO / ESTAÇÃO
+                // ==========================================
+
+                // A. Título Dinâmico Centralizado com Número Real da Estação
+                char tituloPosto[64];
+                snprintf(tituloPosto, sizeof(tituloPosto), "%s %d", termoPostoMaiusculo.c_str(), listaExibicao[i].numeroOrdem);
+                float larguraColuna = ImGui::GetContentRegionAvail().x;
+                float larguraTextoPosto = ImGui::CalcTextSize(tituloPosto).x;
+
+                float startXPosto = (larguraColuna > larguraTextoPosto) ? (larguraColuna - larguraTextoPosto) * 0.5f : 0.0f;
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startXPosto);
+                ImGui::Text("%s", tituloPosto);
+                ImGui::Separator();
+
+                ImGui::Spacing();
+
+                // B. Card do Profissional Dinâmico
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.05f, 0.08f, 0.85f));
+                std::string idCardBarbeiro = "card_barbeiro_" + std::to_string(barbeiroID);
+                if (ImGui::BeginChild(idCardBarbeiro.c_str(), ImVec2(-1.0f, 42.0f), true, ImGuiWindowFlags_NoScrollbar))
                 {
-                    sqlite3_bind_int(stmtTol, 1, barbeiroID);
-                    if (sqlite3_step(stmtTol) == SQLITE_ROW)
-                    {
-                        temAtendimentoIniciado = true;
-                    }
-                    sqlite3_finalize(stmtTol);
+                    std::string labelProfStr = termoProf + ": ";
+                    const char *labelProf = labelProfStr.c_str();
+                    const char *nomeProf = listaExibicao[i].nome.c_str();
+
+                    float labelWidth = ImGui::CalcTextSize(labelProf).x;
+                    float nameWidth = ImGui::CalcTextSize(nomeProf).x;
+                    float totalWidthProf = labelWidth + nameWidth;
+                    float availWidthProf = ImGui::GetContentRegionAvail().x;
+
+                    float startX = (availWidthProf > totalWidthProf) ? (availWidthProf - totalWidthProf) * 0.5f : 0.0f;
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
+                    ImGui::SetCursorPosY((42.0f - ImGui::GetTextLineHeight()) * 0.5f);
+
+                    ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "%s", labelProf);
+                    ImGui::SameLine(0, 0);
+                    ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", nomeProf);
                 }
+                ImGui::EndChild();
+                ImGui::PopStyleColor();
 
-                bool estaAtrasado = temAtrasado || (statusAtualStr == "Atrasado" || statusAtualStr == "atrasado");
-                bool estaEmAtendimento = !estaAtrasado && (temAtendimentoIniciado || statusAtualStr == "Ocupado" || statusAtualStr == "Em Atendimento");
-                bool estaLivre = !estaAtrasado && !estaEmAtendimento && (statusAtualStr == "Livre" || statusAtualStr == "livre");
+                ImGui::Spacing();
 
-                // 2. DEFINIR A COR DA BORDA COM BASE NO STATUS
-                ImVec4 corBordaDinamica;
-                if (estaAtrasado)
+                // C. Rótulo "Próximo Agendamento:" Centralizado e Destacado em Amarelo
+                const char *tituloProx = "Próximo Agendamento:";
+                float tituloWidth = ImGui::CalcTextSize(tituloProx).x;
+                float availWidthWindow = ImGui::GetContentRegionAvail().x;
+                float startXTitulo = (availWidthWindow > tituloWidth) ? (availWidthWindow - tituloWidth) * 0.5f : 0.0f;
+
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startXTitulo);
+                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", tituloProx);
+
+                ImGui::Spacing();
+
+                // D. Card do Próximo Cliente (Horário + Nome com Destaque)
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.08f, 0.10f, 0.95f));
+                std::string idCardProx = "card_prox_" + std::to_string(barbeiroID);
+                if (ImGui::BeginChild(idCardProx.c_str(), ImVec2(-1.0f, 48.0f), true, ImGuiWindowFlags_NoScrollbar))
                 {
-                    corBordaDinamica = ImVec4(1.0f, 0.25f, 0.25f, 0.95f); // Vermelho Alerta
-                }
-                else if (estaEmAtendimento)
-                {
-                    corBordaDinamica = ImVec4(0.95f, 0.70f, 0.15f, 0.95f); // Amarelo/Dourado Atendimento
-                }
-                else
-                {
-                    corBordaDinamica = ImVec4(0.20f, 0.85f, 0.40f, 0.95f); // Verde Livre
-                }
+                    float availWidthProx = ImGui::GetContentRegionAvail().x;
 
-                // 3. APLICAR OS ESTILOS DA BORDA E DO CONTAINER
-                ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 2.5f);
-                ImGui::PushStyleColor(ImGuiCol_Border, corBordaDinamica);
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.07f, 0.10f, 0.95f));
-
-                std::string idContainerCadeira = "container_cadeira_" + std::to_string(barbeiroID);
-                if (ImGui::BeginChild(idContainerCadeira.c_str(), ImVec2(0, 350.0f), true, ImGuiWindowFlags_NoScrollbar))
-                {
-                    // Renderizar foto no fundo da cadeira (se houver)
-                    if (!listaBarbeiros[i].fotoPath.empty())
+                    if (proximoCliente.empty() || proximoCliente == "Nenhum agendamento próximo")
                     {
-                        GLuint texID = ObterOuCarregarTextura(listaBarbeiros[i].fotoPath);
-                        if (texID != 0)
-                        {
-                            ImVec2 minPos = ImGui::GetCursorScreenPos();
-                            float larguraCard = ImGui::GetContentRegionAvail().x;
-                            float alturaCard = 350.0f;
+                        const char *textNenhum = "Nenhum agendamento próximo";
+                        float textWidth = ImGui::CalcTextSize(textNenhum).x;
+                        float startX = (availWidthProx > textWidth) ? (availWidthProx - textWidth) * 0.5f : 0.0f;
 
-                            ImVec2 maxPos = ImVec2(minPos.x + larguraCard, minPos.y + alturaCard);
-                            ImU32 corFotoDestaque = IM_COL32(255, 255, 255, 120);
-
-                            ImGui::GetWindowDrawList()->AddImage(
-                                (void *)(intptr_t)texID,
-                                minPos,
-                                maxPos,
-                                ImVec2(0, 0),
-                                ImVec2(1, 1),
-                                corFotoDestaque);
-                        }
-                    }
-
-                    // 2. Ler o status atual
-                    std::string statusAtualStr = "Livre";
-                    std::string sqlStatus = "SELECT status_atendimento FROM barbeiros WHERE id = " + std::to_string(barbeiroID) + ";";
-                    sqlite3_stmt *stmtStatus;
-                    if (sqlite3_prepare_v2(db, sqlStatus.c_str(), -1, &stmtStatus, nullptr) == SQLITE_OK)
-                    {
-                        if (sqlite3_step(stmtStatus) == SQLITE_ROW)
-                        {
-                            const unsigned char *val = sqlite3_column_text(stmtStatus, 0);
-                            if (val)
-                                statusAtualStr = reinterpret_cast<const char *>(val);
-                        }
-                        sqlite3_finalize(stmtStatus);
-                    }
-
-                    bool temAtrasado = ChecarAgendamentoAtrasado(db, barbeiroID);
-                    bool temAtendimentoIniciado = false;
-                    std::string sqlTolerancia = "SELECT 1 FROM agendamentos WHERE barbeiro_id = ? "
-                                                "AND datetime(data_hora) <= datetime('now', 'localtime') "
-                                                "AND datetime(data_hora) >= datetime('now', 'localtime', '-10 minutes') LIMIT 1;";
-                    sqlite3_stmt *stmtTol = nullptr;
-                    if (sqlite3_prepare_v2(db, sqlTolerancia.c_str(), -1, &stmtTol, nullptr) == SQLITE_OK)
-                    {
-                        sqlite3_bind_int(stmtTol, 1, barbeiroID);
-                        if (sqlite3_step(stmtTol) == SQLITE_ROW)
-                        {
-                            temAtendimentoIniciado = true;
-                        }
-                        sqlite3_finalize(stmtTol);
-                    }
-
-                    bool estaAtrasado = temAtrasado || (statusAtualStr == "Atrasado" || statusAtualStr == "atrasado");
-                    bool estaEmAtendimento = !estaAtrasado && (temAtendimentoIniciado || statusAtualStr == "Ocupado" || statusAtualStr == "Em Atendimento");
-                    bool estaLivre = !estaAtrasado && !estaEmAtendimento && (statusAtualStr == "Livre" || statusAtualStr == "livre");
-
-                    std::string proximoCliente = buscarProximoAgendamento(db, barbeiroID, dataHojeStr);
-
-                    // ==========================================
-                    // CONTEÚDO VISUAL INTERNO DA CADEIRA
-                    // ==========================================
-
-                    // A. Título da Cadeira Centralizado
-                    char tituloCadeira[32];
-                    snprintf(tituloCadeira, sizeof(tituloCadeira), "CADEIRA %d", static_cast<int>(i + 1));
-                    float larguraColuna = ImGui::GetContentRegionAvail().x;
-                    float larguraTextoCadeira = ImGui::CalcTextSize(tituloCadeira).x;
-
-                    float startXCadeira = (larguraColuna > larguraTextoCadeira) ? (larguraColuna - larguraTextoCadeira) * 0.5f : 0.0f;
-                    ImGui::SetCursorPosX(startXCadeira);
-                    ImGui::Text("%s", tituloCadeira);
-                    ImGui::Separator();
-
-                    ImGui::Spacing();
-
-                    // B. Card do Barbeiro Centralizado
-                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.05f, 0.08f, 0.85f));
-                    std::string idCardBarbeiro = "card_barbeiro_" + std::to_string(barbeiroID);
-                    if (ImGui::BeginChild(idCardBarbeiro.c_str(), ImVec2(0, 42), true, ImGuiWindowFlags_NoScrollbar))
-                    {
-                        const char *labelBarbeiro = "Barbeiro: ";
-                        const char *nomeBarbeiro = listaBarbeiros[i].nome.c_str();
-
-                        float labelWidth = ImGui::CalcTextSize(labelBarbeiro).x;
-                        float nameWidth = ImGui::CalcTextSize(nomeBarbeiro).x;
-                        float totalWidthBarbeiro = labelWidth + nameWidth;
-                        float availWidthBarbeiro = ImGui::GetContentRegionAvail().x;
-
-                        float startX = (availWidthBarbeiro > totalWidthBarbeiro) ? (availWidthBarbeiro - totalWidthBarbeiro) * 0.5f : 0.0f;
-                        ImGui::SetCursorPosX(startX);
-                        ImGui::SetCursorPosY((42.0f - ImGui::GetTextLineHeight()) * 0.5f);
-
-                        ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "%s", labelBarbeiro);
-                        ImGui::SameLine(0, 0);
-                        ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", nomeBarbeiro);
-                    }
-                    ImGui::EndChild();
-                    ImGui::PopStyleColor();
-
-                    ImGui::Spacing();
-
-                    // C. Rótulo "Próximo Agendamento:" Centralizado e Destacado em Amarelo
-                    const char *tituloProx = "Próximo Agendamento:";
-                    float tituloWidth = ImGui::CalcTextSize(tituloProx).x;
-                    float availWidthWindow = ImGui::GetContentRegionAvail().x;
-                    float startXTitulo = (availWidthWindow > tituloWidth) ? (availWidthWindow - tituloWidth) * 0.5f : 0.0f;
-
-                    ImGui::SetCursorPosX(startXTitulo);
-                    ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", tituloProx);
-
-                    ImGui::Spacing();
-
-                    // 4. Card do Próximo Cliente (Horário + Nome com Destaque)
-                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.08f, 0.10f, 0.95f));
-
-                    std::string idCardProx = "card_prox_" + std::to_string(barbeiroID);
-                    if (ImGui::BeginChild(idCardProx.c_str(), ImVec2(0, 48), true, ImGuiWindowFlags_NoScrollbar))
-                    {
-                        float availWidthProx = ImGui::GetContentRegionAvail().x;
-
-                        if (proximoCliente.empty() || proximoCliente == "Nenhum agendamento próximo")
-                        {
-                            const char *textNenhum = "Nenhum agendamento próximo";
-                            float textWidth = ImGui::CalcTextSize(textNenhum).x;
-                            float startX = (availWidthProx > textWidth) ? (availWidthProx - textWidth) * 0.5f : 0.0f;
-
-                            ImGui::SetCursorPosX(startX);
-                            ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
-                            ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "%s", textNenhum);
-                        }
-                        else
-                        {
-                            // Separa a hora ("13:00 - ") do nome ("teste dias") para dar cores diferentes
-                            size_t posHifen = proximoCliente.find(" - ");
-                            if (posHifen != std::string::npos)
-                            {
-                                std::string horaStr = proximoCliente.substr(0, posHifen + 3); // Extrai "HH:MM - "
-                                std::string nomeStr = proximoCliente.substr(posHifen + 3);    // Extrai o nome do cliente
-
-                                float widthHora = ImGui::CalcTextSize(horaStr.c_str()).x;
-                                float widthNome = ImGui::CalcTextSize(nomeStr.c_str()).x;
-                                float totalWidth = widthHora + widthNome;
-
-                                float startX = (availWidthProx > totalWidth) ? (availWidthProx - totalWidth) * 0.5f : 0.0f;
-
-                                ImGui::SetCursorPosX(startX);
-                                ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
-
-                                // Horário em Amarelo/Dourado de alto destaque
-                                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.30f, 1.0f), "%s", horaStr.c_str());
-                                ImGui::SameLine(0, 0);
-                                // Nome do cliente em Branco
-                                ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", nomeStr.c_str());
-                            }
-                            else
-                            {
-                                // Fallback para exibição padrão caso a string venha em formato diferente
-                                float textWidth = ImGui::CalcTextSize(proximoCliente.c_str()).x;
-                                float startX = (availWidthProx > textWidth) ? (availWidthProx - textWidth) * 0.5f : 0.0f;
-
-                                ImGui::SetCursorPosX(startX);
-                                ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
-                                ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.95f, 1.00f), "%s", proximoCliente.c_str());
-                            }
-                        }
-                    }
-                    ImGui::EndChild();
-                    ImGui::PopStyleColor();
-
-                    ImGui::Spacing();
-
-                    // E. Status Visual Centralizado e Destacado
-                    const char *textoStatus = estaAtrasado ? "● ATRASADO!" : (estaEmAtendimento ? "● Em Atendimento" : "● Livre");
-                    ImVec4 corStatus = estaAtrasado ? ImVec4(1.0f, 0.3f, 0.3f, 1.0f) : (estaEmAtendimento ? ImVec4(0.9f, 0.7f, 0.1f, 1.0f) : ImVec4(0.2f, 0.9f, 0.4f, 1.0f));
-
-                    float larguraTextoStatus = ImGui::CalcTextSize(textoStatus).x;
-                    float startXStatus = (larguraColuna > larguraTextoStatus) ? (larguraColuna - larguraTextoStatus) * 0.5f : 0.0f;
-                    ImGui::SetCursorPosX(startXStatus);
-                    ImGui::TextColored(corStatus, "%s", textoStatus);
-
-                    ImGui::Spacing();
-                    ImGui::Separator();
-                    ImGui::Spacing();
-
-                    // F. Botões de Ação Principais
-                    if (!estaLivre)
-                    {
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.60f, 0.10f, 1.0f));
-                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.70f, 0.20f, 1.0f));
-                        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.75f, 0.50f, 0.00f, 1.0f));
-
-                        if (ImGui::Button("🧾 Fechar Comanda / Pagamento##btnComandaPadrao", ImVec2(-1.0f, 35.0f)))
-                        {
-                            FecharTodasAsJanelasExclusivas();
-                            ctx.cadeiraSelecionadaID = barbeiroID;
-                            ctx.modalFechamento = true;
-                        }
-                        ImGui::PopStyleColor(3);
+                        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
+                        ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
+                        ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "%s", textNenhum);
                     }
                     else
                     {
-                        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.6f, 0.3f, 1.0f));
-                        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.7f, 0.4f, 1.0f));
-                        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.1f, 0.5f, 0.2f, 1.0f));
-
-                        if (ImGui::Button("Registrar Encaixe##btnStatus", ImVec2(-1.0f, 30.0f)))
+                        size_t posHifen = proximoCliente.find(" - ");
+                        if (posHifen != std::string::npos)
                         {
-                            FecharTodasAsJanelasExclusivas();
-                            ctx.cadeiraSelecionadaParaEncaixe = barbeiroID;
-                            ctx.modalEncaixe = true;
+                            std::string horaStr = proximoCliente.substr(0, posHifen + 3);
+                            std::string nomeStr = proximoCliente.substr(posHifen + 3);
+
+                            float widthHora = ImGui::CalcTextSize(horaStr.c_str()).x;
+                            float widthNome = ImGui::CalcTextSize(nomeStr.c_str()).x;
+                            float totalWidth = widthHora + widthNome;
+
+                            float startX = (availWidthProx > totalWidth) ? (availWidthProx - totalWidth) * 0.5f : 0.0f;
+
+                            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
+                            ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
+
+                            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.30f, 1.0f), "%s", horaStr.c_str());
+                            ImGui::SameLine(0, 0);
+                            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", nomeStr.c_str());
                         }
-                        ImGui::PopStyleColor(3);
+                        else
+                        {
+                            float textWidth = ImGui::CalcTextSize(proximoCliente.c_str()).x;
+                            float startX = (availWidthProx > textWidth) ? (availWidthProx - textWidth) * 0.5f : 0.0f;
+
+                            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
+                            ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
+                            ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.95f, 1.00f), "%s", proximoCliente.c_str());
+                        }
                     }
-
-                    ImGui::Spacing();
-                    if (ImGui::Button("Gerenciar / Agendar", ImVec2(-1.0f, 32.0f)))
-                    {
-                        FecharTodasAsJanelasExclusivas();
-
-                        ctx.cadeiraSelecionadaID = barbeiroID;
-                        memset(ctx.nomeCliente, 0, sizeof(ctx.nomeCliente));
-                        memset(ctx.telefoneCliente, 0, sizeof(ctx.telefoneCliente));
-                        memset(ctx.obsServico, 0, sizeof(ctx.obsServico));
-                        ctx.mensagemErroConflito.clear();
-                        ctx.mostrandoHistorico = false;
-                        ctx.modalGerenciar = true;
-                    }
-
-                    ImGui::Spacing();
-
-                    // G. Botões Secundários Lado a Lado (Foto, Editar e Excluir)
-                    float larguraDisponivel = ImGui::GetContentRegionAvail().x;
-                    float espacamentoItem = ImGui::GetStyle().ItemSpacing.x;
-                    float larguraBotaoTerca = (larguraDisponivel - (espacamentoItem * 2.0f)) / 3.0f;
-
-                    // --- BOTÃO FOTO ---
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.4f, 0.6f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.5f, 0.7f, 1.0f));
-                    if (ImGui::Button("📷 Foto", ImVec2(larguraBotaoTerca, 28.0f)))
-                    {
-                        FecharTodasAsJanelasExclusivas();
-
-                        ctx.cadeiraSelecionadaID = barbeiroID;
-                        memset(ctx.caminhoFotoInput, 0, sizeof(ctx.caminhoFotoInput));
-                        ctx.modalAdicionarFoto = true;
-                    }
-                    ImGui::PopStyleColor(2);
-
-                    ImGui::SameLine();
-
-                    // --- BOTÃO EDITAR ---
-                    if (ImGui::Button("Editar", ImVec2(larguraBotaoTerca, 28.0f)))
-                    {
-                        FecharTodasAsJanelasExclusivas();
-
-                        ctx.cadeiraSelecionadaID = barbeiroID;
-                        snprintf(ctx.editNomeBarbeiro, sizeof(ctx.editNomeBarbeiro), "%s", listaBarbeiros[i].nome.c_str());
-                        ctx.modalEditar = true;
-                    }
-
-                    ImGui::SameLine();
-
-                    // --- BOTÃO EXCLUIR ---
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.7f, 0.2f, 0.2f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.3f, 0.3f, 1.0f));
-                    if (ImGui::Button("Excluir", ImVec2(larguraBotaoTerca, 28.0f)))
-                    {
-                        FecharTodasAsJanelasExclusivas();
-
-                        ctx.cadeiraSelecionadaID = barbeiroID;
-                        memset(ctx.senhaExclusao, 0, sizeof(ctx.senhaExclusao));
-                        ctx.erroSenhaExclusao.clear();
-                        ctx.modalExcluir = true;
-                    }
-                    ImGui::PopStyleColor(2);
                 }
-                ImGui::EndChild(); // Fecha o container principal da cadeira
-                ImGui::PopStyleColor(2);
-                ImGui::PopStyleVar();
+                ImGui::EndChild();
+                ImGui::PopStyleColor();
 
-                ImGui::PopID();
+                ImGui::Spacing();
+
+                // E. Status Visual Centralizado e Destacado
+                const char *textoStatus = estaAtrasado ? "● ATRASADO!" : (estaEmAtendimento ? "● Em Atendimento" : "● Livre");
+                ImVec4 corStatus = estaAtrasado ? ImVec4(1.0f, 0.3f, 0.3f, 1.0f) : (estaEmAtendimento ? ImVec4(0.9f, 0.7f, 0.1f, 1.0f) : ImVec4(0.2f, 0.9f, 0.4f, 1.0f));
+
+                float larguraTextoStatus = ImGui::CalcTextSize(textoStatus).x;
+                float startXStatus = (larguraColuna > larguraTextoStatus) ? (larguraColuna - larguraTextoStatus) * 0.5f : 0.0f;
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startXStatus);
+                ImGui::TextColored(corStatus, "%s", textoStatus);
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                // F. Botões de Ação Principais
+                if (!estaLivre)
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.60f, 0.10f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.70f, 0.20f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.75f, 0.50f, 0.00f, 1.0f));
+
+                    if (ImGui::Button("🧾 Fechar Comanda / Pagamento##btnComandaPadrao", ImVec2(-1.0f, 34.0f)))
+                    {
+                        FecharTodasAsJanelasExclusivas();
+                        ctx.cadeiraSelecionadaID = barbeiroID;
+                        ctx.modalFechamento = true;
+                    }
+                    ImGui::PopStyleColor(3);
+                }
+                else
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.6f, 0.3f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.7f, 0.4f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.1f, 0.5f, 0.2f, 1.0f));
+
+                    if (ImGui::Button("Registrar Encaixe##btnStatus", ImVec2(-1.0f, 34.0f)))
+                    {
+                        FecharTodasAsJanelasExclusivas();
+                        ctx.cadeiraSelecionadaParaEncaixe = barbeiroID;
+                        ctx.modalEncaixe = true;
+                    }
+                    ImGui::PopStyleColor(3);
+                }
+
+                ImGui::Spacing();
+                if (ImGui::Button("Gerenciar / Agendar", ImVec2(-1.0f, 34.0f)))
+                {
+                    FecharTodasAsJanelasExclusivas();
+
+                    ctx.cadeiraSelecionadaID = barbeiroID;
+                    memset(ctx.nomeCliente, 0, sizeof(ctx.nomeCliente));
+                    memset(ctx.telefoneCliente, 0, sizeof(ctx.telefoneCliente));
+                    memset(ctx.obsServico, 0, sizeof(ctx.obsServico));
+                    ctx.mensagemErroConflito.clear();
+                    ctx.mostrandoHistorico = false;
+                    ctx.modalGerenciar = true;
+                }
+
+                ImGui::Spacing();
+
+                // G. Botões Secundários Lado a Lado (Foto, Editar e Excluir)
+                float larguraDisponivelCard = ImGui::GetContentRegionAvail().x;
+                float espacamentoItem = ImGui::GetStyle().ItemSpacing.x;
+                float larguraBotaoTerca = (larguraDisponivelCard - (espacamentoItem * 2.0f)) / 3.0f;
+
+                // --- BOTÃO FOTO ---
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.4f, 0.6f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.5f, 0.7f, 1.0f));
+                if (ImGui::Button("📷 Foto", ImVec2(larguraBotaoTerca, 30.0f)))
+                {
+                    FecharTodasAsJanelasExclusivas();
+
+                    ctx.cadeiraSelecionadaID = barbeiroID;
+                    memset(ctx.caminhoFotoInput, 0, sizeof(ctx.caminhoFotoInput));
+                    ctx.modalAdicionarFoto = true;
+                }
+                ImGui::PopStyleColor(2);
+
+                ImGui::SameLine();
+
+                // --- BOTÃO EDITAR ---
+                if (ImGui::Button("Editar", ImVec2(larguraBotaoTerca, 30.0f)))
+                {
+                    FecharTodasAsJanelasExclusivas();
+
+                    ctx.cadeiraSelecionadaID = barbeiroID;
+                    snprintf(ctx.editNomeBarbeiro, sizeof(ctx.editNomeBarbeiro), "%s", listaExibicao[i].nome.c_str());
+                    ctx.modalEditar = true;
+                }
+
+                ImGui::SameLine();
+
+                // --- BOTÃO EXCLUIR ---
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.7f, 0.2f, 0.2f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.3f, 0.3f, 1.0f));
+                if (ImGui::Button("Excluir", ImVec2(larguraBotaoTerca, 30.0f)))
+                {
+                    FecharTodasAsJanelasExclusivas();
+
+                    ctx.cadeiraSelecionadaID = barbeiroID;
+                    memset(ctx.senhaExclusao, 0, sizeof(ctx.senhaExclusao));
+                    ctx.erroSenhaExclusao.clear();
+                    ctx.modalExcluir = true;
+                }
+                ImGui::PopStyleColor(2);
             }
-            ImGui::EndTable();
+            ImGui::EndChild();
+            ImGui::PopStyleColor(2);
+            ImGui::PopStyleVar(2);
+
+            ImGui::PopID();
         }
     }
 
@@ -534,37 +648,59 @@ void CadeirasBarber()
     RenderizarModalAdicionarFoto(db);
 }
 
-void CarregarHistoricoCadeira(sqlite3 *db, int cadeiraID, int dias)
+void CarregarHistoricoCadeira(sqlite3 *db, int usuarioId, int cadeiraID, int dias)
 {
     listaHistoricoCadeira.clear();
     faturamentoTotalHistorico = 0.0f;
     faturamentoDiarioCadeira = 0.0f;
 
+    if (!db)
+        return;
+
     std::string queryHist;
 
-    // Se dias > 0 aplica o filtro no SQLite, senão traz tudo
+    // Agrupa os itens da mesma comanda (mesma data/hora e cliente) filtrando pela conta E pela cadeira
     if (dias > 0)
     {
-        queryHist = "SELECT cliente, servico, valor, data FROM faturamento_historico "
-                    "WHERE barbeiro_id = ? AND data >= date('now', '-' || ? || ' days') "
-                    "ORDER BY id DESC;";
+        queryHist = "SELECT cliente, "
+                    "GROUP_CONCAT(REPLACE(servico, '[Produto] ', ''), ' + '), "
+                    "SUM(valor), "
+                    "data "
+                    "FROM faturamento_historico "
+                    "WHERE usuario_id = ? AND barbeiro_id = ? AND data >= date('now', '-' || ? || ' days') "
+                    "GROUP BY data, cliente "
+                    "ORDER BY data DESC;";
     }
     else
     {
-        queryHist = "SELECT cliente, servico, valor, data FROM faturamento_historico "
-                    "WHERE barbeiro_id = ? ORDER BY id DESC;";
+        queryHist = "SELECT cliente, "
+                    "GROUP_CONCAT(REPLACE(servico, '[Produto] ', ''), ' + '), "
+                    "SUM(valor), "
+                    "data "
+                    "FROM faturamento_historico "
+                    "WHERE usuario_id = ? AND barbeiro_id = ? "
+                    "GROUP BY data, cliente "
+                    "ORDER BY data DESC;";
     }
 
     sqlite3_stmt *stmtHist = nullptr;
 
     if (sqlite3_prepare_v2(db, queryHist.c_str(), -1, &stmtHist, nullptr) == SQLITE_OK)
     {
-        sqlite3_bind_int(stmtHist, 1, cadeiraID);
+        sqlite3_bind_int(stmtHist, 1, usuarioId);
+        sqlite3_bind_int(stmtHist, 2, cadeiraID);
 
         if (dias > 0)
         {
-            sqlite3_bind_int(stmtHist, 2, dias);
+            sqlite3_bind_int(stmtHist, 3, dias);
         }
+
+        // Pega a data de hoje do sistema uma única vez antes do loop
+        time_t agora = time(0);
+        tm *ltm = localtime(&agora);
+        char hojeStr[11];
+        sprintf(hojeStr, "%04d-%02d-%02d", 1900 + ltm->tm_year, 1 + ltm->tm_mon, ltm->tm_mday);
+        std::string strHoje(hojeStr);
 
         while (sqlite3_step(stmtHist) == SQLITE_ROW)
         {
@@ -581,19 +717,9 @@ void CarregarHistoricoCadeira(sqlite3 *db, int cadeiraID, int dias)
 
             faturamentoTotalHistorico += reg.valor;
 
-            // Verifica se a data do atendimento corresponde ao dia de hoje (considerando os primeiros 10 caracteres da string de data "AAAA-MM-DD")
-            if (reg.data.length() >= 10)
+            if (reg.data.length() >= 10 && reg.data.substr(0, 10) == strHoje)
             {
-                // Pega a data de hoje do sistema em formato string para comparar
-                time_t agora = time(0);
-                tm *ltm = localtime(&agora);
-                char hojeStr[11];
-                sprintf(hojeStr, "%04d-%02d-%02d", 1900 + ltm->tm_year, 1 + ltm->tm_mon, ltm->tm_mday);
-
-                if (reg.data.substr(0, 10) == std::string(hojeStr))
-                {
-                    faturamentoDiarioCadeira += reg.valor;
-                }
+                faturamentoDiarioCadeira += reg.valor;
             }
 
             listaHistoricoCadeira.push_back(reg);
@@ -693,10 +819,8 @@ void RenderizarModalFechamento(sqlite3 *db)
     if (!ctx.modalFechamento)
         return;
 
-    // Obtém/Cria a lista de itens específica da cadeira selecionada
     auto &comandaDaCadeira = g_ComandasPorCadeira[ctx.cadeiraSelecionadaID];
 
-    // Dim Overlay no fundo
     ImGui::SetNextWindowSize(ImVec2(540, 680), ImGuiCond_Appearing);
     ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f - 270.0f,
                                    ImGui::GetIO().DisplaySize.y * 0.5f - 340.0f),
@@ -712,7 +836,6 @@ void RenderizarModalFechamento(sqlite3 *db)
     static bool mostrarAvisoEstoqueComanda = false;
     static std::string msgErroEstoqueComanda = "";
 
-    // Passamos &ctx.modalFechamento. Se o usuário clicar no 'X', vira false
     if (ImGui::Begin("Fechamento de Comanda e Pagamento##ModalFechamento", &ctx.modalFechamento, ImGuiWindowFlags_NoCollapse))
     {
         ImGui::SetWindowFocus();
@@ -721,16 +844,19 @@ void RenderizarModalFechamento(sqlite3 *db)
         ImGui::Separator();
         ImGui::Spacing();
 
+        sqlite3 *dbAtivo = (db != nullptr) ? db : ::db;
+
         // --- 1. VALOR DO SERVIÇO PRINCIPAL ---
         if (ultimoBarbeiroCarregado != ctx.cadeiraSelecionadaID)
         {
             bool encontrouValor = false;
 
             std::string sqlValor = "SELECT valor FROM agendamentos WHERE barbeiro_id = ? "
-                                   "ORDER BY id DESC LIMIT 1;";
+                                   "ORDER BY data_hora ASC LIMIT 1;";
+            "SELECT valor FROM agendamentos WHERE usuario_id = ? AND barbeiro_id = ? ORDER BY data_hora ASC LIMIT 1;";
 
             sqlite3_stmt *stmtVal = nullptr;
-            if (sqlite3_prepare_v2(db, sqlValor.c_str(), -1, &stmtVal, nullptr) == SQLITE_OK)
+            if (dbAtivo && sqlite3_prepare_v2(dbAtivo, sqlValor.c_str(), -1, &stmtVal, nullptr) == SQLITE_OK)
             {
                 sqlite3_bind_int(stmtVal, 1, ctx.cadeiraSelecionadaID);
                 if (sqlite3_step(stmtVal) == SQLITE_ROW)
@@ -741,7 +867,7 @@ void RenderizarModalFechamento(sqlite3 *db)
                 sqlite3_finalize(stmtVal);
             }
 
-            if (!encontrouValor)
+            if (!encontrouValor || valorServico <= 0.0f)
             {
                 valorServico = 20.0f;
             }
@@ -769,15 +895,16 @@ void RenderizarModalFechamento(sqlite3 *db)
         };
 
         std::vector<ItemEstoqueLocal> listaProdutos;
-        sqlite3 *dbAtivo = (db != nullptr) ? db : ::db;
 
         if (dbAtivo)
         {
-            const char *sqlEstoque = "SELECT id, nome, venda, estoque, tipo FROM estoque_barbearia WHERE (ativo = 1 OR ativo IS NULL) ORDER BY nome ASC;";
+            const char *sqlEstoque = "SELECT id, nome, venda, estoque, tipo FROM estoque_barbearia WHERE usuario_id = ? AND (ativo = 1 OR ativo IS NULL) ORDER BY nome ASC;";
             sqlite3_stmt *stmtEst = nullptr;
 
             if (sqlite3_prepare_v2(dbAtivo, sqlEstoque, -1, &stmtEst, nullptr) == SQLITE_OK)
             {
+                sqlite3_bind_int(stmtEst, 1, ctx.usuarioLogadoId);
+
                 while (sqlite3_step(stmtEst) == SQLITE_ROW)
                 {
                     ItemEstoqueLocal item;
@@ -855,7 +982,6 @@ void RenderizarModalFechamento(sqlite3 *db)
 
         ImGui::SameLine();
 
-        // VERIFICAÇÃO SE O ITEM SELECIONADO ATUALMENTE TEM ESTOQUE
         bool itemSemEstoque = false;
         if (!listaProdutos.empty() && selectedProdIdx < (int)listaProdutos.size())
         {
@@ -876,7 +1002,6 @@ void RenderizarModalFechamento(sqlite3 *db)
             {
                 ItemEstoqueLocal prodSel = listaProdutos[selectedProdIdx];
 
-                // Descobre quanto desse item já foi colocado na comanda atual da cadeira
                 int qtdJaNaComanda = 0;
                 for (const auto &item : comandaDaCadeira)
                 {
@@ -886,7 +1011,6 @@ void RenderizarModalFechamento(sqlite3 *db)
                     }
                 }
 
-                // VALIDAÇÃO DE ESTOQUE DISPONÍVEL
                 if (prodSel.tipo != "Servico" && (qtdJaNaComanda + qtdAdicionar) > prodSel.qtdEstoque)
                 {
                     msgErroEstoqueComanda = "Estoque insuficiente para '" + prodSel.nome + "'.\n" +
@@ -980,7 +1104,6 @@ void RenderizarModalFechamento(sqlite3 *db)
         // --- 4. FORMA DE PAGAMENTO E CÁLCULO DINÂMICO ---
         ImGui::TextColored(ImVec4(0.9f, 0.9f, 0.9f, 1.0f), "💳 Forma de Pagamento:");
         static int formaPagamento = 0; // 0: Pix, 1: Cartão, 2: Dinheiro
-
         static float valorPagoDinheiro = 0.0f;
 
         ImGui::RadioButton("📱 Pix", &formaPagamento, 0);
@@ -998,8 +1121,7 @@ void RenderizarModalFechamento(sqlite3 *db)
         ImGui::TextColored(ImVec4(0.9f, 0.9f, 0.2f, 1.0f), "VALOR TOTAL DA COMANDA: R$ %.2f", valorTotalFinal);
         ImGui::Spacing();
 
-        // Painel Orientativo Dinâmico
-        if (formaPagamento == 2) // DINHEIRO
+        if (formaPagamento == 2)
         {
             ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.12f, 0.14f, 1.0f));
             ImGui::BeginChild("PainelDinheiro", ImVec2(0, 80), true, ImGuiWindowFlags_NoScrollbar);
@@ -1027,7 +1149,7 @@ void RenderizarModalFechamento(sqlite3 *db)
             ImGui::EndChild();
             ImGui::PopStyleColor();
         }
-        else if (formaPagamento == 1) // CARTÃO
+        else if (formaPagamento == 1)
         {
             ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.1f, 0.15f, 0.2f, 1.0f));
             ImGui::BeginChild("PainelCartao", ImVec2(0, 65), true, ImGuiWindowFlags_NoScrollbar);
@@ -1039,7 +1161,7 @@ void RenderizarModalFechamento(sqlite3 *db)
             ImGui::EndChild();
             ImGui::PopStyleColor();
         }
-        else if (formaPagamento == 0) // PIX
+        else if (formaPagamento == 0)
         {
             ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.15f, 0.12f, 0.2f, 1.0f));
             ImGui::BeginChild("PainelPix", ImVec2(0, 65), true, ImGuiWindowFlags_NoScrollbar);
@@ -1064,95 +1186,185 @@ void RenderizarModalFechamento(sqlite3 *db)
 
         if (ImGui::Button("✅ Confirmar e Finalizar", ImVec2(200, 36)))
         {
-            sqlite3 *dbAtivo = (db != nullptr) ? db : ::db;
-
-            // Baixa no estoque protegida e registro de lucro no histórico oficial
-            for (const auto &item : comandaDaCadeira)
+            if (dbAtivo && ctx.usuarioLogadoId > 0)
             {
-                if (item.produto_id > 0)
-                {
-                    double precoCusto = 0.0;
-                    double precoVenda = 0.0;
+                // Usa diretamente o ID da conta que está logada (acabando com o vazamento da barber8000)
+                int donoEstabId = ctx.usuarioLogadoId;
 
-                    std::string sqlPreco = "SELECT custo, venda FROM estoque_barbearia WHERE id = " + std::to_string(item.produto_id) + ";";
-                    sqlite3_stmt *stmtP = nullptr;
-                    if (sqlite3_prepare_v2(dbAtivo, sqlPreco.c_str(), -1, &stmtP, nullptr) == SQLITE_OK)
+                // 2. Busca dados do cliente agendado HOJE (filtrado pelo dono da conta E pela cadeira)
+                std::string nomeClienteComanda = "Encaixe Rapido";
+                std::string observacaoServico = "Corte / Atendimento Rapido";
+                int agendamentoIdConcluir = -1;
+
+                std::string sqlBuscaCliente =
+                    "SELECT id, cliente_nome, servico FROM agendamentos "
+                    "WHERE usuario_id = ? AND barbeiro_id = ? AND substr(data_hora, 1, 10) <= date('now', 'localtime') "
+                    "ORDER BY data_hora ASC LIMIT 1;";
+                sqlite3_stmt *stmtBusca = nullptr;
+                if (sqlite3_prepare_v2(dbAtivo, sqlBuscaCliente.c_str(), -1, &stmtBusca, nullptr) == SQLITE_OK)
+                {
+                    sqlite3_bind_int(stmtBusca, 1, donoEstabId);
+                    sqlite3_bind_int(stmtBusca, 2, ctx.cadeiraSelecionadaID);
+                    if (sqlite3_step(stmtBusca) == SQLITE_ROW)
                     {
-                        if (sqlite3_step(stmtP) == SQLITE_ROW)
-                        {
-                            precoCusto = sqlite3_column_double(stmtP, 0);
-                            precoVenda = sqlite3_column_double(stmtP, 1);
-                        }
-                        sqlite3_finalize(stmtP);
+                        agendamentoIdConcluir = sqlite3_column_int(stmtBusca, 0);
+                        const unsigned char *valNome = sqlite3_column_text(stmtBusca, 1);
+                        const unsigned char *valObs = sqlite3_column_text(stmtBusca, 2);
+                        if (valNome && strlen((const char *)valNome) > 0)
+                            nomeClienteComanda = reinterpret_cast<const char *>(valNome);
+                        if (valObs && strlen((const char *)valObs) > 0)
+                            observacaoServico = reinterpret_cast<const char *>(valObs);
                     }
-
-                    double lucroTransacao = (precoVenda - precoCusto) * item.quantidade;
-
-                    // 2. BAIXA PROTEGIDA NO BANCO (MAX(0, estoque - X))
-                    std::string sqlBaixaEstoque = "UPDATE estoque_barbearia SET estoque = MAX(0, estoque - " + std::to_string(item.quantidade) +
-                                                  ") WHERE id = " + std::to_string(item.produto_id) + " AND (tipo != 'Servico');";
-                    sqlite3_exec(dbAtivo, sqlBaixaEstoque.c_str(), nullptr, nullptr, nullptr);
-
-                    // 3. Registra na tabela historico_vendas
-                    std::string sqlHist = "INSERT INTO historico_vendas (item_id, quantidade, lucro_total) VALUES (" +
-                                          std::to_string(item.produto_id) + ", " +
-                                          std::to_string(item.quantidade) + ", " +
-                                          std::to_string(lucroTransacao) + ");";
-                    sqlite3_exec(dbAtivo, sqlHist.c_str(), nullptr, nullptr, nullptr);
+                    sqlite3_finalize(stmtBusca);
                 }
-            }
 
-            // REGISTRO DO SERVIÇO PRINCIPAL NO HISTÓRICO
-            std::string nomeClienteAgendado = "Cliente";
-            std::string observacaoServico = "Servico Principal";
-
-            std::string sqlBuscaCliente = "SELECT cliente_nome, servico FROM agendamentos WHERE barbeiro_id = " +
-                                          std::to_string(ctx.cadeiraSelecionadaID) + " ORDER BY data_hora ASC LIMIT 1;";
-            sqlite3_stmt *stmtBusca = nullptr;
-            if (sqlite3_prepare_v2(dbAtivo, sqlBuscaCliente.c_str(), -1, &stmtBusca, nullptr) == SQLITE_OK)
-            {
-                if (sqlite3_step(stmtBusca) == SQLITE_ROW)
+                // Captura um timestamp unico para toda a comanda
+                std::string timestampComanda = "";
+                sqlite3_stmt *stmtTime = nullptr;
+                if (sqlite3_prepare_v2(dbAtivo, "SELECT datetime('now', 'localtime');", -1, &stmtTime, nullptr) == SQLITE_OK)
                 {
-                    const unsigned char *valNome = sqlite3_column_text(stmtBusca, 0);
-                    const unsigned char *valObs = sqlite3_column_text(stmtBusca, 1);
-                    if (valNome)
-                        nomeClienteAgendado = reinterpret_cast<const char *>(valNome);
-                    if (valObs)
-                        observacaoServico = reinterpret_cast<const char *>(valObs);
+                    if (sqlite3_step(stmtTime) == SQLITE_ROW)
+                    {
+                        const unsigned char *t = sqlite3_column_text(stmtTime, 0);
+                        if (t)
+                            timestampComanda = reinterpret_cast<const char *>(t);
+                    }
+                    sqlite3_finalize(stmtTime);
                 }
-                sqlite3_finalize(stmtBusca);
+                if (valorServico > 0.0f)
+                {
+                    std::string sqlFatServ =
+                        "INSERT INTO faturamento_historico (usuario_id, barbeiro_id, cliente, servico, valor, data, tipo) "
+                        "VALUES (?, ?, ?, ?, ?, ?, 'Servico');";
+                    sqlite3_stmt *stmtFatServ = nullptr;
+                    if (sqlite3_prepare_v2(dbAtivo, sqlFatServ.c_str(), -1, &stmtFatServ, nullptr) == SQLITE_OK)
+                    {
+                        sqlite3_bind_int(stmtFatServ, 1, donoEstabId);
+                        sqlite3_bind_int(stmtFatServ, 2, ctx.cadeiraSelecionadaID);
+                        sqlite3_bind_text(stmtFatServ, 3, nomeClienteComanda.c_str(), -1, SQLITE_TRANSIENT);
+                        sqlite3_bind_text(stmtFatServ, 4, observacaoServico.c_str(), -1, SQLITE_TRANSIENT);
+                        sqlite3_bind_double(stmtFatServ, 5, (double)valorServico);
+                        sqlite3_bind_text(stmtFatServ, 6, timestampComanda.c_str(), -1, SQLITE_TRANSIENT);
+                        sqlite3_step(stmtFatServ);
+                        sqlite3_finalize(stmtFatServ);
+                    }
+                }
+
+                // 4. Registra cada CONSUMIVEL/PRODUTO da comanda vinculado ao MESMO cliente e timestamp
+                for (const auto &item : comandaDaCadeira)
+                {
+                    if (item.produto_id > 0)
+                    {
+                        double precoCusto = 0.0;
+                        double precoVenda = 0.0;
+                        std::string tipoItemStr = "Produto";
+
+                        std::string sqlPreco = "SELECT custo, venda, COALESCE(tipo, 'Produto') FROM estoque_barbearia WHERE id = ?;";
+                        sqlite3_stmt *stmtP = nullptr;
+                        if (sqlite3_prepare_v2(dbAtivo, sqlPreco.c_str(), -1, &stmtP, nullptr) == SQLITE_OK)
+                        {
+                            sqlite3_bind_int(stmtP, 1, item.produto_id);
+                            if (sqlite3_step(stmtP) == SQLITE_ROW)
+                            {
+                                precoCusto = sqlite3_column_double(stmtP, 0);
+                                precoVenda = sqlite3_column_double(stmtP, 1);
+                                const unsigned char *tp = sqlite3_column_text(stmtP, 2);
+                                if (tp)
+                                    tipoItemStr = reinterpret_cast<const char *>(tp);
+                            }
+                            sqlite3_finalize(stmtP);
+                        }
+
+                        double lucroTransacao = (precoVenda - precoCusto) * item.quantidade;
+
+                        if (tipoItemStr != "Servico")
+                        {
+                            std::string sqlBaixa = "UPDATE estoque_barbearia SET estoque = MAX(0, estoque - ?) WHERE id = ? AND usuario_id = ?;";
+                            sqlite3_stmt *stmtBaixa = nullptr;
+                            if (sqlite3_prepare_v2(dbAtivo, sqlBaixa.c_str(), -1, &stmtBaixa, nullptr) == SQLITE_OK)
+                            {
+                                sqlite3_bind_int(stmtBaixa, 1, item.quantidade);
+                                sqlite3_bind_int(stmtBaixa, 2, item.produto_id);
+                                sqlite3_bind_int(stmtBaixa, 3, donoEstabId);
+                                sqlite3_step(stmtBaixa);
+                                sqlite3_finalize(stmtBaixa);
+                            }
+
+                            // Só grava em historico_vendas se for Produto/Consumível real (nunca Serviço)
+                            std::string sqlHist = "INSERT INTO historico_vendas (item_id, quantidade, lucro_total, data_venda) VALUES (?, ?, ?, ?);";
+                            sqlite3_stmt *stmtHist = nullptr;
+                            if (sqlite3_prepare_v2(dbAtivo, sqlHist.c_str(), -1, &stmtHist, nullptr) == SQLITE_OK)
+                            {
+                                sqlite3_bind_int(stmtHist, 1, item.produto_id);
+                                sqlite3_bind_int(stmtHist, 2, item.quantidade);
+                                sqlite3_bind_double(stmtHist, 3, lucroTransacao);
+                                sqlite3_bind_text(stmtHist, 4, timestampComanda.c_str(), -1, SQLITE_TRANSIENT);
+                                sqlite3_step(stmtHist);
+                                sqlite3_finalize(stmtHist);
+                            }
+                        }
+
+                        std::string prefixo = (tipoItemStr == "Servico") ? "" : "[Produto] ";
+                        std::string descItem = prefixo + item.nome + " (" + std::to_string(item.quantidade) + "x)";
+                        const char *tipoGravacao = (tipoItemStr == "Servico") ? "Servico" : "Produto";
+
+                        std::string sqlFatProd =
+                            "INSERT INTO faturamento_historico (usuario_id, barbeiro_id, cliente, servico, valor, data, tipo) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?);";
+                        sqlite3_stmt *stmtFatProd = nullptr;
+                        if (sqlite3_prepare_v2(dbAtivo, sqlFatProd.c_str(), -1, &stmtFatProd, nullptr) == SQLITE_OK)
+                        {
+                            sqlite3_bind_int(stmtFatProd, 1, donoEstabId);
+                            sqlite3_bind_int(stmtFatProd, 2, ctx.cadeiraSelecionadaID);
+                            sqlite3_bind_text(stmtFatProd, 3, nomeClienteComanda.c_str(), -1, SQLITE_TRANSIENT);
+                            sqlite3_bind_text(stmtFatProd, 4, descItem.c_str(), -1, SQLITE_TRANSIENT);
+                            sqlite3_bind_double(stmtFatProd, 5, (double)item.subtotal);
+                            sqlite3_bind_text(stmtFatProd, 6, timestampComanda.c_str(), -1, SQLITE_TRANSIENT);
+                            sqlite3_bind_text(stmtFatProd, 7, tipoGravacao, -1, SQLITE_STATIC);
+                            sqlite3_step(stmtFatProd);
+                            sqlite3_finalize(stmtFatProd);
+                        }
+                    }
+                }
+
+                // 5. Registra venda no caixa
+                const char *strFormaPag = (formaPagamento == 0) ? "Pix" : (formaPagamento == 1) ? "Cartao"
+                                                                                                : "Dinheiro";
+                std::string sqlCaixa = "INSERT INTO vendas (barbeiro_id, valor_total, forma_pagamento, data_hora) VALUES (?, ?, ?, ?);";
+                sqlite3_stmt *stmtCaixa = nullptr;
+                if (sqlite3_prepare_v2(dbAtivo, sqlCaixa.c_str(), -1, &stmtCaixa, nullptr) == SQLITE_OK)
+                {
+                    sqlite3_bind_int(stmtCaixa, 1, ctx.cadeiraSelecionadaID);
+                    sqlite3_bind_double(stmtCaixa, 2, (double)valorTotalFinal);
+                    sqlite3_bind_text(stmtCaixa, 3, strFormaPag, -1, SQLITE_STATIC);
+                    sqlite3_bind_text(stmtCaixa, 4, timestampComanda.c_str(), -1, SQLITE_TRANSIENT);
+                    sqlite3_step(stmtCaixa);
+                    sqlite3_finalize(stmtCaixa);
+                }
+
+                // 6. Conclui apenas o agendamento exato que foi atendido
+                if (agendamentoIdConcluir > 0)
+                {
+                    std::string sqlConcluirAgendamento = "DELETE FROM agendamentos WHERE id = ?;";
+                    sqlite3_stmt *stmtDelAg = nullptr;
+                    if (sqlite3_prepare_v2(dbAtivo, sqlConcluirAgendamento.c_str(), -1, &stmtDelAg, nullptr) == SQLITE_OK)
+                    {
+                        sqlite3_bind_int(stmtDelAg, 1, agendamentoIdConcluir);
+                        sqlite3_step(stmtDelAg);
+                        sqlite3_finalize(stmtDelAg);
+                    }
+                }
+
+                // 7. Reseta status da cadeira para Livre
+                std::string sqlLiberar = "UPDATE barbeiros SET status_atendimento = 'Livre' WHERE id = ?;";
+                sqlite3_stmt *stmtLib = nullptr;
+                if (sqlite3_prepare_v2(dbAtivo, sqlLiberar.c_str(), -1, &stmtLib, nullptr) == SQLITE_OK)
+                {
+                    sqlite3_bind_int(stmtLib, 1, ctx.cadeiraSelecionadaID);
+                    sqlite3_step(stmtLib);
+                    sqlite3_finalize(stmtLib);
+                }
             }
-
-            std::string sqlHistServico = "INSERT INTO faturamento_historico (barbeiro_id, cliente, servico, valor, data) VALUES (" +
-                                         std::to_string(ctx.cadeiraSelecionadaID) + ", '" +
-                                         nomeClienteAgendado + "', '" +
-                                         observacaoServico + "', " +
-                                         std::to_string(valorServico) + ", datetime('now', 'localtime'));";
-
-            sqlite3_exec(dbAtivo, sqlHistServico.c_str(), nullptr, nullptr, nullptr);
-
-            // Registra venda no caixa
-            const char *strFormaPag = (formaPagamento == 0) ? "Pix" : (formaPagamento == 1) ? "Cartao"
-                                                                                            : "Dinheiro";
-            std::string sqlCaixa = "INSERT INTO vendas (barbeiro_id, valor_total, forma_pagamento, data_hora) VALUES (" +
-                                   std::to_string(ctx.cadeiraSelecionadaID) + ", " +
-                                   std::to_string(valorTotalFinal) + ", '" +
-                                   std::string(strFormaPag) + "', datetime('now', 'localtime'));";
-            sqlite3_exec(dbAtivo, sqlCaixa.c_str(), nullptr, nullptr, nullptr);
-
-            // Conclui o agendamento
-            std::string sqlConcluirAgendamento =
-                "DELETE FROM agendamentos WHERE id = ("
-                "   SELECT id FROM agendamentos "
-                "   WHERE barbeiro_id = " +
-                std::to_string(ctx.cadeiraSelecionadaID) + " "
-                                                           "   ORDER BY data_hora ASC LIMIT 1"
-                                                           ");";
-            sqlite3_exec(dbAtivo, sqlConcluirAgendamento.c_str(), nullptr, nullptr, nullptr);
-
-            // Reseta status da cadeira para Livre
-            std::string sqlLiberar = "UPDATE barbeiros SET status_atendimento = 'Livre' WHERE id = " + std::to_string(ctx.cadeiraSelecionadaID) + ";";
-            sqlite3_exec(dbAtivo, sqlLiberar.c_str(), nullptr, nullptr, nullptr);
 
             if (formaPagamento == 0)
             {
@@ -1177,7 +1389,6 @@ void RenderizarModalFechamento(sqlite3 *db)
             ctx.modalFechamento = false;
         }
 
-        // --- MODAL DE ALERTA DE ESTOQUE DA COMANDA ---
         if (mostrarAvisoEstoqueComanda)
         {
             ImGui::OpenPopup("Aviso de Estoque##ModalComandaEstoque");
@@ -1203,8 +1414,8 @@ void RenderizarModalFechamento(sqlite3 *db)
     }
 }
 
-// ========================== FUNÇÕES DE RENDERIZAÇÃO DE MODAIS =======================
-// ====================================================================================
+// ========================== FUNÇÕES DE RENDERIZAÇÃO DE MODAIS ======================
+// ===================================================================================
 
 void RenderizarModalAdicionarCadeira(sqlite3 *db)
 {
@@ -1231,11 +1442,12 @@ void RenderizarModalAdicionarCadeira(sqlite3 *db)
         {
             if (strlen(ctx.novoNomeBarbeiro) > 0)
             {
-                const char *sqlInsert = "INSERT INTO barbeiros (usuario_id, nome, ativo) VALUES (1, ?, 1);";
+                const char *sqlInsert = "INSERT INTO barbeiros (usuario_id, nome, ativo) VALUES (?, ?, 1);";
                 sqlite3_stmt *stmt;
                 if (sqlite3_prepare_v2(db, sqlInsert, -1, &stmt, nullptr) == SQLITE_OK)
                 {
-                    sqlite3_bind_text(stmt, 1, ctx.novoNomeBarbeiro, -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_int(stmt, 1, ctx.usuarioLogadoId);
+                    sqlite3_bind_text(stmt, 2, ctx.novoNomeBarbeiro, -1, SQLITE_TRANSIENT);
                     sqlite3_step(stmt);
                     sqlite3_finalize(stmt);
                 }
@@ -1300,6 +1512,351 @@ void RenderizarModalEditarCadeira(sqlite3 *db)
     }
 }
 
+static void GarantirTabelaCatalogoServicos(sqlite3 *db, int usuarioId)
+{
+    if (!db)
+        return;
+    const char *sqlCreate =
+        "CREATE TABLE IF NOT EXISTS catalogo_servicos ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "usuario_id INTEGER NOT NULL, "
+        "nome TEXT NOT NULL, "
+        "valor REAL NOT NULL DEFAULT 0.0);";
+    sqlite3_exec(db, sqlCreate, nullptr, nullptr, nullptr);
+
+    // Se o estabelecimento ainda nao tem nenhum servico cadastrado, cria 4 padroes
+    sqlite3_stmt *stmtCheck = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM catalogo_servicos WHERE usuario_id = ?;", -1, &stmtCheck, nullptr) == SQLITE_OK)
+    {
+        sqlite3_bind_int(stmtCheck, 1, usuarioId);
+        int total = 0;
+        if (sqlite3_step(stmtCheck) == SQLITE_ROW)
+            total = sqlite3_column_int(stmtCheck, 0);
+        sqlite3_finalize(stmtCheck);
+
+        if (total == 0)
+        {
+            const char *sqlSeed =
+                "INSERT INTO catalogo_servicos (usuario_id, nome, valor) VALUES "
+                "(?, 'Corte', 35.00), "
+                "(?, 'Barba', 20.00), "
+                "(?, 'Corte + Barba', 45.00), "
+                "(?, 'Sobrancelha', 10.00);";
+            sqlite3_stmt *stmtSeed = nullptr;
+            if (sqlite3_prepare_v2(db, sqlSeed, -1, &stmtSeed, nullptr) == SQLITE_OK)
+            {
+                sqlite3_bind_int(stmtSeed, 1, usuarioId);
+                sqlite3_bind_int(stmtSeed, 2, usuarioId);
+                sqlite3_bind_int(stmtSeed, 3, usuarioId);
+                sqlite3_bind_int(stmtSeed, 4, usuarioId);
+                sqlite3_step(stmtSeed);
+                sqlite3_finalize(stmtSeed);
+            }
+        }
+    }
+}
+
+static std::vector<ServicoCatalogoItem> CarregarCatalogoServicos(sqlite3 *db, int usuarioId)
+{
+    std::vector<ServicoCatalogoItem> lista;
+    if (!db)
+        return lista;
+    GarantirTabelaCatalogoServicos(db, usuarioId);
+
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, "SELECT id, nome, valor FROM catalogo_servicos WHERE usuario_id = ? ORDER BY id ASC;", -1, &stmt, nullptr) == SQLITE_OK)
+    {
+        sqlite3_bind_int(stmt, 1, usuarioId);
+        while (sqlite3_step(stmt) == SQLITE_ROW)
+        {
+            ServicoCatalogoItem item;
+            item.id = sqlite3_column_int(stmt, 0);
+            const char *txt = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
+            item.nome = txt ? txt : "";
+            item.valor = sqlite3_column_double(stmt, 2);
+            lista.push_back(item);
+        }
+        sqlite3_finalize(stmt);
+    }
+    return lista;
+}
+
+static void RenderizarModalCatalogoServicos(sqlite3 *db, int usuarioId)
+{
+    if (g_abrirModalCatalogoServicos)
+    {
+        ImGui::OpenPopup("Configurar Botões de Serviço###ModalCatalogoServicos");
+        g_abrirModalCatalogoServicos = false;
+    }
+
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(480.0f, 0.0f), ImGuiCond_Appearing);
+
+    if (ImGui::BeginPopupModal("Configurar Botões de Serviço###ModalCatalogoServicos", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
+    {
+        static char novoNome[100] = "";
+        static float novoValor = 0.0f;
+        static int idEditando = -1;
+
+        ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "Cadastre os serviços fixos do seu estabelecimento");
+        ImGui::TextDisabled("Esses botões aparecem no atendimento e padronizam seus relatórios.");
+        ImGui::Separator();
+
+        ImGui::Text("Nome do Serviço:");
+        ImGui::SetNextItemWidth(240.0f);
+        ImGui::InputTextWithHint("##cat_nome", "Ex: Corte Degradê / Escova", novoNome, sizeof(novoNome));
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100.0f);
+        ImGui::InputFloat("##cat_val", &novoValor, 0.0f, 0.0f, "R$ %.2f");
+        ImGui::SameLine();
+
+        bool podeSalvar = (strlen(novoNome) > 0 && novoValor >= 0.0f);
+        if (!podeSalvar)
+            ImGui::BeginDisabled();
+
+        if (ImGui::Button(idEditando == -1 ? "Adicionar" : "Salvar", ImVec2(90.0f, 0.0f)))
+        {
+            if (idEditando == -1)
+            {
+                sqlite3_stmt *stmt = nullptr;
+                if (sqlite3_prepare_v2(db, "INSERT INTO catalogo_servicos (usuario_id, nome, valor) VALUES (?, ?, ?);", -1, &stmt, nullptr) == SQLITE_OK)
+                {
+                    sqlite3_bind_int(stmt, 1, usuarioId);
+                    sqlite3_bind_text(stmt, 2, novoNome, -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_double(stmt, 3, (double)novoValor);
+                    sqlite3_step(stmt);
+                    sqlite3_finalize(stmt);
+                }
+            }
+            else
+            {
+                sqlite3_stmt *stmt = nullptr;
+                if (sqlite3_prepare_v2(db, "UPDATE catalogo_servicos SET nome = ?, valor = ? WHERE id = ? AND usuario_id = ?;", -1, &stmt, nullptr) == SQLITE_OK)
+                {
+                    sqlite3_bind_text(stmt, 1, novoNome, -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_double(stmt, 2, (double)novoValor);
+                    sqlite3_bind_int(stmt, 3, idEditando);
+                    sqlite3_bind_int(stmt, 4, usuarioId);
+                    sqlite3_step(stmt);
+                    sqlite3_finalize(stmt);
+                }
+                idEditando = -1;
+            }
+            memset(novoNome, 0, sizeof(novoNome));
+            novoValor = 0.0f;
+        }
+        if (!podeSalvar)
+            ImGui::EndDisabled();
+
+        if (idEditando != -1)
+        {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Cancelar Edição"))
+            {
+                idEditando = -1;
+                memset(novoNome, 0, sizeof(novoNome));
+                novoValor = 0.0f;
+            }
+        }
+
+        ImGui::Spacing();
+        auto itens = CarregarCatalogoServicos(db, usuarioId);
+
+        if (ImGui::BeginTable("TabelaCatalogoServicos", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 210.0f)))
+        {
+            ImGui::TableSetupColumn("Serviço / Botão");
+            ImGui::TableSetupColumn("Preço Padrão", ImGuiTableColumnFlags_WidthFixed, 95.0f);
+            ImGui::TableSetupColumn("Ações", ImGuiTableColumnFlags_WidthFixed, 115.0f);
+            ImGui::TableHeadersRow();
+
+            for (const auto &it : itens)
+            {
+                ImGui::PushID(it.id);
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                ImGui::Text("%s", it.nome.c_str());
+
+                ImGui::TableSetColumnIndex(1);
+                ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.5f, 1.0f), "R$ %.2f", it.valor);
+
+                ImGui::TableSetColumnIndex(2);
+                if (ImGui::SmallButton("Editar"))
+                {
+                    idEditando = it.id;
+                    snprintf(novoNome, sizeof(novoNome), "%s", it.nome.c_str());
+                    novoValor = (float)it.valor;
+                }
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.65f, 0.22f, 0.22f, 0.85f));
+                if (ImGui::SmallButton("Excluir"))
+                {
+                    sqlite3_stmt *stmtDel = nullptr;
+                    if (sqlite3_prepare_v2(db, "DELETE FROM catalogo_servicos WHERE id = ? AND usuario_id = ?;", -1, &stmtDel, nullptr) == SQLITE_OK)
+                    {
+                        sqlite3_bind_int(stmtDel, 1, it.id);
+                        sqlite3_bind_int(stmtDel, 2, usuarioId);
+                        sqlite3_step(stmtDel);
+                        sqlite3_finalize(stmtDel);
+                    }
+                    if (idEditando == it.id)
+                    {
+                        idEditando = -1;
+                        memset(novoNome, 0, sizeof(novoNome));
+                        novoValor = 0.0f;
+                    }
+                }
+                ImGui::PopStyleColor();
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+
+        ImGui::Spacing();
+        if (ImGui::Button("Concluir", ImVec2(-1.0f, 32.0f)))
+        {
+            idEditando = -1;
+            memset(novoNome, 0, sizeof(novoNome));
+            novoValor = 0.0f;
+            ImGui::CloseCurrentPopup();
+        }
+
+        ImGui::EndPopup();
+    }
+}
+
+static void RenderizarBotoesRapidosServico(sqlite3 *db, int usuarioId, char *bufServico, size_t tamBuf, float *valorServico)
+{
+    auto servicos = CarregarCatalogoServicos(db, usuarioId);
+
+    // 1. Título curto e direto (não encosta nos botões em janelas estreitas)
+    ImGui::Text("Serviços Rápidos:");
+
+    // 2. Cálculo exato para alinhar "Limpar" e "Editar Botões" na borda direita sem sobrepor
+    float largLimpar = ImGui::CalcTextSize("Limpar").x + 16.0f;
+    float largEditar = ImGui::CalcTextSize("Editar Botões").x + 16.0f;
+    float espaco = ImGui::GetStyle().ItemSpacing.x;
+    float posDireita = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - (largLimpar + largEditar + espaco);
+
+    if (posDireita > ImGui::GetCursorPosX() + ImGui::CalcTextSize("Serviços Rápidos:").x + 10.0f)
+    {
+        ImGui::SameLine(posDireita);
+    }
+
+    if (ImGui::SmallButton("Limpar"))
+    {
+        bufServico[0] = '\0';
+        if (valorServico)
+            *valorServico = 0.0f;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Zerar serviços e valor selecionados");
+
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Editar Botões"))
+    {
+        g_abrirModalCatalogoServicos = true;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Adicionar, alterar preços ou remover botões fixos");
+
+    // Quebra a string atual pelo separador " + " para saber quais servicos estao ativos
+    auto extrairListaAtual = [](const char *texto) -> std::vector<std::string>
+    {
+        std::vector<std::string> lista;
+        std::string s(texto);
+        if (s.empty())
+            return lista;
+        size_t pos = 0;
+        while ((pos = s.find(" + ")) != std::string::npos)
+        {
+            std::string parte = s.substr(0, pos);
+            if (!parte.empty())
+                lista.push_back(parte);
+            s.erase(0, pos + 3);
+        }
+        if (!s.empty())
+            lista.push_back(s);
+        return lista;
+    };
+
+    std::vector<std::string> selecionados = extrairListaAtual(bufServico);
+
+    float larguraMax = ImGui::GetContentRegionAvail().x;
+    float larguraAtual = 0.0f;
+
+    for (size_t i = 0; i < servicos.size(); i++)
+    {
+        // Verifica se este servico ja esta na lista selecionada
+        auto itSel = std::find(selecionados.begin(), selecionados.end(), servicos[i].nome);
+        bool ativo = (itSel != selecionados.end());
+
+        char labelBtn[128];
+        snprintf(labelBtn, sizeof(labelBtn), "%s%s (R$%.0f)##cat_%d",
+                 ativo ? "[x] " : "", servicos[i].nome.c_str(), servicos[i].valor, servicos[i].id);
+
+        float larguraBtn = ImGui::CalcTextSize(servicos[i].nome.c_str()).x + (ativo ? 80.0f : 58.0f);
+        if (i > 0 && (larguraAtual + larguraBtn) < larguraMax)
+        {
+            ImGui::SameLine();
+        }
+        else
+        {
+            larguraAtual = 0.0f;
+        }
+
+        if (ativo)
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.22f, 0.58f, 0.78f, 1.0f));
+
+        if (ImGui::Button(labelBtn))
+        {
+            if (ativo)
+            {
+                // Remove o servico e subtrai o valor dele
+                selecionados.erase(itSel);
+                if (valorServico)
+                {
+                    *valorServico -= (float)servicos[i].valor;
+                    if (*valorServico < 0.0f)
+                        *valorServico = 0.0f;
+                }
+            }
+            else
+            {
+                // Se não tinha nenhum serviço marcado antes, zera o valor inicial
+                if (selecionados.empty() && valorServico)
+                {
+                    *valorServico = 0.0f;
+                }
+
+                // Adiciona o servico e soma o valor dele
+                selecionados.push_back(servicos[i].nome);
+                if (valorServico)
+                {
+                    *valorServico += (float)servicos[i].valor;
+                }
+            }
+
+            // Reconstroi o texto separado por " + "
+            std::string novoTexto;
+            for (size_t k = 0; k < selecionados.size(); k++)
+            {
+                if (k > 0)
+                    novoTexto += " + ";
+                novoTexto += selecionados[k];
+            }
+            snprintf(bufServico, tamBuf, "%s", novoTexto.c_str());
+        }
+
+        if (ativo)
+            ImGui::PopStyleColor();
+
+        larguraAtual += larguraBtn + ImGui::GetStyle().ItemSpacing.x;
+    }
+
+    RenderizarModalCatalogoServicos(db, usuarioId);
+}
+
 void RenderizarModalEncaixeRapido(sqlite3 *db)
 {
     if (ctx.modalEncaixe)
@@ -1339,13 +1896,14 @@ void RenderizarModalEncaixeRapido(sqlite3 *db)
                 std::string sqlChecarMinutos =
                     "SELECT (julianday(data_hora) - julianday('now', 'localtime')) * 24 * 60 AS minutos_restantes "
                     "FROM agendamentos "
-                    "WHERE barbeiro_id = ? AND date(data_hora) = date('now', 'localtime') "
+                    "WHERE usuario_id = ? AND barbeiro_id = ? AND date(data_hora) = date('now', 'localtime') "
                     "ORDER BY data_hora ASC LIMIT 1;";
 
                 sqlite3_stmt *stmtMin = nullptr;
                 if (sqlite3_prepare_v2(db, sqlChecarMinutos.c_str(), -1, &stmtMin, nullptr) == SQLITE_OK)
                 {
-                    sqlite3_bind_int(stmtMin, 1, ctx.cadeiraSelecionadaParaEncaixe);
+                    sqlite3_bind_int(stmtMin, 1, ctx.usuarioLogadoId);
+                    sqlite3_bind_int(stmtMin, 2, ctx.cadeiraSelecionadaParaEncaixe);
                     if (sqlite3_step(stmtMin) == SQLITE_ROW)
                     {
                         double minutosRestantes = sqlite3_column_double(stmtMin, 0);
@@ -1387,9 +1945,11 @@ void RenderizarModalEncaixeRapido(sqlite3 *db)
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##enc_cliente", "Ex: Carlos Silva", ctx.nomeClienteEncaixe, sizeof(ctx.nomeClienteEncaixe));
 
-        ImGui::Text("Serviço");
+        RenderizarBotoesRapidosServico(db, ctx.usuarioLogadoId, ctx.servicoEncaixe, sizeof(ctx.servicoEncaixe), &ctx.valorEncaixe);
+
+        ImGui::Text("Serviço Selecionado (ou digite avulso)");
         ImGui::SetNextItemWidth(-1.0f);
-        ImGui::InputTextWithHint("##enc_servico", "Ex: Corte Degradê", ctx.servicoEncaixe, sizeof(ctx.servicoEncaixe));
+        ImGui::InputTextWithHint("##enc_servico", "Clique acima ou digite aqui...", ctx.servicoEncaixe, sizeof(ctx.servicoEncaixe));
 
         ImGui::Text("Valor (R$)");
         ImGui::SetNextItemWidth(-1.0f);
@@ -1432,14 +1992,15 @@ void RenderizarModalEncaixeRapido(sqlite3 *db)
             {
                 alternarStatusAtendimento(db, ctx.cadeiraSelecionadaParaEncaixe);
 
-                const char *sqlAgendamento = "INSERT INTO agendamentos (usuario_id, barbeiro_id, cliente_nome, servico, valor, data_hora) VALUES (1, ?, ?, ?, ?, datetime('now', 'localtime'));";
+                const char *sqlAgendamento = "INSERT INTO agendamentos (usuario_id, barbeiro_id, cliente_nome, servico, valor, data_hora) VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'));";
                 sqlite3_stmt *stmtAg;
                 if (sqlite3_prepare_v2(db, sqlAgendamento, -1, &stmtAg, nullptr) == SQLITE_OK)
                 {
-                    sqlite3_bind_int(stmtAg, 1, ctx.cadeiraSelecionadaParaEncaixe);
-                    sqlite3_bind_text(stmtAg, 2, ctx.nomeClienteEncaixe, -1, SQLITE_TRANSIENT);
-                    sqlite3_bind_text(stmtAg, 3, ctx.servicoEncaixe, -1, SQLITE_TRANSIENT);
-                    sqlite3_bind_double(stmtAg, 4, ctx.valorEncaixe);
+                    sqlite3_bind_int(stmtAg, 1, ctx.usuarioLogadoId);
+                    sqlite3_bind_int(stmtAg, 2, ctx.cadeiraSelecionadaParaEncaixe);
+                    sqlite3_bind_text(stmtAg, 3, ctx.nomeClienteEncaixe, -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_text(stmtAg, 4, ctx.servicoEncaixe, -1, SQLITE_TRANSIENT);
+                    sqlite3_bind_double(stmtAg, 5, (double)ctx.valorEncaixe);
                     sqlite3_step(stmtAg);
                     sqlite3_finalize(stmtAg);
                 }
@@ -1493,24 +2054,45 @@ void RenderizarModalExcluirCadeira(sqlite3 *db)
     {
         ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Seguranca: Confirmar Exclusao");
         ImGui::Separator();
+        ImGui::Spacing();
+
         ImGui::Text("Deseja mesmo excluir a Cadeira ID: %d?", ctx.cadeiraSelecionadaID);
+        ImGui::Spacing();
+
+        // --- BUFFER DE SINALIZACAO DE IMPACTO NO BANCO ---
+        static char bufferAvisoExclusao[320] = "";
+        snprintf(bufferAvisoExclusao, sizeof(bufferAvisoExclusao),
+                 "ATENCAO: Ao excluir a Cadeira ID %d, todos os agendamentos e TODO o historico "
+                 "de lucro/faturamento vinculados a ela serao apagados PERMANENTEMENTE do banco de dados!",
+                 ctx.cadeiraSelecionadaID);
+
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.45f, 0.08f, 0.08f, 0.55f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.30f, 0.30f, 0.85f));
+        ImGui::BeginChild("##BufferAvisoExclusao", ImVec2(390.0f, 78.0f), true);
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "ALERTA DE EXCLUSAO DEFINITIVA:");
+        ImGui::TextWrapped("%s", bufferAvisoExclusao);
+        ImGui::EndChild();
+        ImGui::PopStyleColor(2);
+
+        ImGui::Spacing();
         ImGui::Text("Insira a senha da sua conta CRM para confirmar:");
 
-        ImGui::InputText("Senha##inputDelPass", ctx.senhaExclusao, IM_ARRAYSIZE(ctx.senhaExclusao), ImGuiInputTextFlags_Password);
+        ImGui::SetNextItemWidth(390.0f);
+        ImGui::InputText("##inputDelPass", ctx.senhaExclusao, IM_ARRAYSIZE(ctx.senhaExclusao), ImGuiInputTextFlags_Password);
 
         if (!ctx.erroSenhaExclusao.empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.0f, 0.0f, 1.0f), "%s", ctx.erroSenhaExclusao.c_str());
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "%s", ctx.erroSenhaExclusao.c_str());
         }
 
         ImGui::Spacing();
 
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.7f, 0.2f, 0.2f, 1.0f));
-        if (ImGui::Button("Confirmar Exclusao##btnConfirmDel", ImVec2(150, 30)))
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.18f, 0.18f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.22f, 0.22f, 1.0f));
+        if (ImGui::Button("Confirmar Exclusao##btnConfirmDel", ImVec2(170, 32)))
         {
             if (strlen(ctx.senhaExclusao) > 0)
             {
-                // Prevenção de SQL Injection na validação de senha
                 std::string sqlValida = "SELECT COUNT(*) FROM usuarios WHERE senha = ?;";
                 sqlite3_stmt *stmtValida = nullptr;
                 bool senhaCorreta = false;
@@ -1529,11 +2111,21 @@ void RenderizarModalExcluirCadeira(sqlite3 *db)
                 if (senhaCorreta)
                 {
                     char *erro = nullptr;
-                    std::string sqlDelAgend = "DELETE FROM agendamentos WHERE barbeiro_id = " + std::to_string(ctx.cadeiraSelecionadaID) + ";";
-                    sqlite3_exec(db, sqlDelAgend.c_str(), 0, 0, &erro);
+                    std::string idStr = std::to_string(ctx.cadeiraSelecionadaID);
 
-                    std::string sqlDelBarb = "DELETE FROM barbeiros WHERE id = " + std::to_string(ctx.cadeiraSelecionadaID) + ";";
-                    sqlite3_exec(db, sqlDelBarb.c_str(), 0, 0, &erro);
+                    // Transacao segura: apaga lucro, agendamentos e a cadeira juntos
+                    sqlite3_exec(db, "BEGIN TRANSACTION;", nullptr, nullptr, &erro);
+
+                    std::string sqlDelFat = "DELETE FROM faturamento_historico WHERE barbeiro_id = " + idStr + ";";
+                    sqlite3_exec(db, sqlDelFat.c_str(), nullptr, nullptr, &erro);
+
+                    std::string sqlDelAgend = "DELETE FROM agendamentos WHERE barbeiro_id = " + idStr + ";";
+                    sqlite3_exec(db, sqlDelAgend.c_str(), nullptr, nullptr, &erro);
+
+                    std::string sqlDelBarb = "DELETE FROM barbeiros WHERE id = " + idStr + ";";
+                    sqlite3_exec(db, sqlDelBarb.c_str(), nullptr, nullptr, &erro);
+
+                    sqlite3_exec(db, "COMMIT;", nullptr, nullptr, &erro);
 
                     memset(ctx.senhaExclusao, 0, sizeof(ctx.senhaExclusao));
                     ctx.erroSenhaExclusao.clear();
@@ -1549,10 +2141,10 @@ void RenderizarModalExcluirCadeira(sqlite3 *db)
                 ctx.erroSenhaExclusao = "Digite a senha!";
             }
         }
-        ImGui::PopStyleColor();
+        ImGui::PopStyleColor(2);
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancelar##btnCancelDel", ImVec2(100, 30)))
+        if (ImGui::Button("Cancelar##btnCancelDel", ImVec2(110, 32)))
         {
             memset(ctx.senhaExclusao, 0, sizeof(ctx.senhaExclusao));
             ctx.erroSenhaExclusao.clear();
@@ -1628,7 +2220,7 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
         {
             if (!ctx.mostrandoHistorico)
             {
-                CarregarHistoricoCadeira(db, ctx.cadeiraSelecionadaID, 30);
+                CarregarHistoricoCadeira(db, ctx.usuarioLogadoId, ctx.cadeiraSelecionadaID, 30);
             }
             ctx.mostrandoHistorico = !ctx.mostrandoHistorico;
         }
@@ -1658,7 +2250,7 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                     diasFiltro = 90;
                 else if (opcaoPeriodo == 2)
                     diasFiltro = 0;
-                CarregarHistoricoCadeira(db, ctx.cadeiraSelecionadaID, diasFiltro);
+                CarregarHistoricoCadeira(db, ctx.usuarioLogadoId, ctx.cadeiraSelecionadaID, diasFiltro);
             }
 
             ImGui::SameLine();
@@ -1737,13 +2329,17 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
             ImGui::Spacing();
 
             // CARD DO FORMULÁRIO COM DESIGN FLUIDO E MODERNO
-            if (ImGui::BeginChild("CardNovoAgendamento", ImVec2(0, 255), true, ImGuiChildFlags_AlwaysUseWindowPadding))
+            if (ImGui::BeginChild("CardNovoAgendamento", ImVec2(0, 320), true, ImGuiChildFlags_AlwaysUseWindowPadding))
             {
                 // Subtítulo do Card Centralizado
                 const char *subTitulo = "Novo Agendamento / Cadastro Rápido";
                 float largSub = ImGui::CalcTextSize(subTitulo).x;
                 ImGui::SetCursorPosX((ImGui::GetContentRegionAvail().x - largSub) * 0.5f);
                 ImGui::TextColored(ImGui::GetStyle().Colors[ImGuiCol_HeaderActive], "%s", subTitulo);
+                ImGui::Spacing();
+
+                // Botões rápidos acumulativos sincronizados com o catálogo
+                RenderizarBotoesRapidosServico(db, ctx.usuarioLogadoId, ctx.obsServico, sizeof(ctx.obsServico), &ctx.valorServico);
                 ImGui::Spacing();
 
                 if (ImGui::BeginTable("TabelaFormularioCadastro", 2, ImGuiTableFlags_SizingFixedFit, ImVec2(0, 0)))
@@ -1773,7 +2369,7 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                     ImGui::Text("Observações / Serviço:");
                     ImGui::TableSetColumnIndex(1);
                     ImGui::SetNextItemWidth(-FLT_MIN);
-                    ImGui::InputText("##inputObs", ctx.obsServico, IM_ARRAYSIZE(ctx.obsServico));
+                    ImGui::InputTextWithHint("##inputObs", "Clique nos botões acima ou digite...", ctx.obsServico, IM_ARRAYSIZE(ctx.obsServico));
 
                     ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
@@ -1781,7 +2377,7 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                     ImGui::Text("Valor (R$):");
                     ImGui::TableSetColumnIndex(1);
                     ImGui::SetNextItemWidth(-FLT_MIN);
-                    ImGui::InputFloat("##inputVal", &ctx.valorServico, 0.01f, 1.0f, "%.2f");
+                    ImGui::InputFloat("##inputVal", &ctx.valorServico, 5.0f, 10.0f, "%.2f");
 
                     ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
@@ -1842,12 +2438,17 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                             std::string horaSelecionada = std::string(horasArr[ctx.horaIndex]) + ":" + std::string(minsArr[ctx.minIndex]);
                             std::string dataHoraCompleta = dataSelecionada + " " + horaSelecionada + ":00";
 
-                            std::string sqlCheck = "SELECT COUNT(*) FROM agendamentos WHERE barbeiro_id = " + std::to_string(ctx.cadeiraSelecionadaID) + " AND data_hora = '" + dataHoraCompleta + "';";
+                            // Checagem de conflito isolada por usuario_id e barbeiro_id
+                            const char *sqlCheck = "SELECT COUNT(*) FROM agendamentos WHERE usuario_id = ? AND barbeiro_id = ? AND data_hora = ?;";
                             sqlite3_stmt *stmtCheck = nullptr;
                             bool temConflito = false;
 
-                            if (sqlite3_prepare_v2(db, sqlCheck.c_str(), -1, &stmtCheck, nullptr) == SQLITE_OK)
+                            if (sqlite3_prepare_v2(db, sqlCheck, -1, &stmtCheck, nullptr) == SQLITE_OK)
                             {
+                                sqlite3_bind_int(stmtCheck, 1, ctx.usuarioLogadoId);
+                                sqlite3_bind_int(stmtCheck, 2, ctx.cadeiraSelecionadaID);
+                                sqlite3_bind_text(stmtCheck, 3, dataHoraCompleta.c_str(), -1, SQLITE_TRANSIENT);
+
                                 if (sqlite3_step(stmtCheck) == SQLITE_ROW)
                                 {
                                     if (sqlite3_column_int(stmtCheck, 0) > 0)
@@ -1862,16 +2463,17 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                             }
                             else
                             {
-                                const char *sqlInsert = "INSERT INTO agendamentos (usuario_id, barbeiro_id, cliente_nome, servico, valor, data_hora) VALUES (1, ?, ?, ?, ?, ?);";
+                                const char *sqlInsert = "INSERT INTO agendamentos (usuario_id, barbeiro_id, cliente_nome, servico, valor, data_hora) VALUES (?, ?, ?, ?, ?, ?);";
                                 sqlite3_stmt *stmt;
                                 if (sqlite3_prepare_v2(db, sqlInsert, -1, &stmt, nullptr) == SQLITE_OK)
                                 {
-                                    sqlite3_bind_int(stmt, 1, ctx.cadeiraSelecionadaID);
-                                    sqlite3_bind_text(stmt, 2, ctx.nomeCliente, -1, SQLITE_TRANSIENT);
+                                    sqlite3_bind_int(stmt, 1, ctx.usuarioLogadoId);
+                                    sqlite3_bind_int(stmt, 2, ctx.cadeiraSelecionadaID);
+                                    sqlite3_bind_text(stmt, 3, ctx.nomeCliente, -1, SQLITE_TRANSIENT);
                                     std::string servicoCompleto = std::string(ctx.obsServico) + " - Tel: " + std::string(ctx.telefoneCliente);
-                                    sqlite3_bind_text(stmt, 3, servicoCompleto.c_str(), -1, SQLITE_TRANSIENT);
-                                    sqlite3_bind_double(stmt, 4, ctx.valorServico);
-                                    sqlite3_bind_text(stmt, 5, dataHoraCompleta.c_str(), -1, SQLITE_TRANSIENT);
+                                    sqlite3_bind_text(stmt, 4, servicoCompleto.c_str(), -1, SQLITE_TRANSIENT);
+                                    sqlite3_bind_double(stmt, 5, ctx.valorServico);
+                                    sqlite3_bind_text(stmt, 6, dataHoraCompleta.c_str(), -1, SQLITE_TRANSIENT);
 
                                     sqlite3_step(stmt);
                                     sqlite3_finalize(stmt);
@@ -1879,6 +2481,7 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                                     memset(ctx.nomeCliente, 0, sizeof(ctx.nomeCliente));
                                     memset(ctx.telefoneCliente, 0, sizeof(ctx.telefoneCliente));
                                     memset(ctx.obsServico, 0, sizeof(ctx.obsServico));
+                                    ctx.valorServico = 0.0f;
                                     ctx.mensagemErroConflito = "";
                                 }
                             }
@@ -1956,7 +2559,12 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                 ImGui::TableSetupColumn("Ações", ImGuiTableColumnFlags_WidthFixed, 140);
                 ImGui::TableHeadersRow();
 
-                std::string sqlAgend = "SELECT id, cliente_nome, servico, valor, data_hora FROM agendamentos WHERE barbeiro_id = " + std::to_string(ctx.cadeiraSelecionadaID);
+                // Consulta isolada por usuario_id e barbeiro_id
+                std::string sqlAgend = "SELECT id, cliente_nome, servico, valor, data_hora FROM agendamentos "
+                                       "WHERE usuario_id = " +
+                                       std::to_string(ctx.usuarioLogadoId) +
+                                       " AND barbeiro_id = " + std::to_string(ctx.cadeiraSelecionadaID);
+
                 if (ctx.filtroAgenda == 0)
                     sqlAgend += " AND data_hora LIKE '" + dataHojeStr + "%';";
                 else if (ctx.filtroAgenda == 1)
@@ -2054,32 +2662,34 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
 
                 ImGui::EndTable();
 
-                // Processamento de Banco de Dados sem Crash
+                // Processamento de Banco de Dados sem Crash (isolado por usuario_id)
                 if (idParaConcluir != -1)
                 {
-                    const char *sqlInsereHist = "INSERT INTO faturamento_historico (barbeiro_id, cliente, servico, valor, data) VALUES (?, ?, ?, ?, ?);";
+                    const char *sqlInsereHist = "INSERT INTO faturamento_historico (usuario_id, barbeiro_id, cliente, servico, valor, data) VALUES (?, ?, ?, ?, ?, ?);";
                     sqlite3_stmt *stmtHistIns;
                     if (sqlite3_prepare_v2(db, sqlInsereHist, -1, &stmtHistIns, nullptr) == SQLITE_OK)
                     {
-                        sqlite3_bind_int(stmtHistIns, 1, ctx.cadeiraSelecionadaID);
-                        sqlite3_bind_text(stmtHistIns, 2, clienteConcluir.c_str(), -1, SQLITE_TRANSIENT);
-                        sqlite3_bind_text(stmtHistIns, 3, servicoConcluir.c_str(), -1, SQLITE_TRANSIENT);
-                        sqlite3_bind_double(stmtHistIns, 4, valorConcluir);
-                        sqlite3_bind_text(stmtHistIns, 5, dataHoraConcluir.c_str(), -1, SQLITE_TRANSIENT);
+                        sqlite3_bind_int(stmtHistIns, 1, ctx.usuarioLogadoId);
+                        sqlite3_bind_int(stmtHistIns, 2, ctx.cadeiraSelecionadaID);
+                        sqlite3_bind_text(stmtHistIns, 3, clienteConcluir.c_str(), -1, SQLITE_TRANSIENT);
+                        sqlite3_bind_text(stmtHistIns, 4, servicoConcluir.c_str(), -1, SQLITE_TRANSIENT);
+                        sqlite3_bind_double(stmtHistIns, 5, valorConcluir);
+                        sqlite3_bind_text(stmtHistIns, 6, dataHoraConcluir.c_str(), -1, SQLITE_TRANSIENT);
 
                         sqlite3_step(stmtHistIns);
                         sqlite3_finalize(stmtHistIns);
                     }
 
-                    std::string sqlDel = "DELETE FROM agendamentos WHERE id = " + std::to_string(idParaConcluir) + ";";
+                    std::string sqlDel = "DELETE FROM agendamentos WHERE id = " + std::to_string(idParaConcluir) +
+                                         " AND usuario_id = " + std::to_string(ctx.usuarioLogadoId) + ";";
                     sqlite3_exec(db, sqlDel.c_str(), 0, 0, 0);
 
-                    CarregarHistoricoCadeira(db, ctx.cadeiraSelecionadaID, 30);
+                    CarregarHistoricoCadeira(db, ctx.usuarioLogadoId, ctx.cadeiraSelecionadaID, 30);
                 }
-
                 if (idParaExcluir != -1)
                 {
-                    std::string sqlDelAgend = "DELETE FROM agendamentos WHERE id = " + std::to_string(idParaExcluir) + ";";
+                    std::string sqlDelAgend = "DELETE FROM agendamentos WHERE id = " + std::to_string(idParaExcluir) +
+                                              " AND usuario_id = " + std::to_string(ctx.usuarioLogadoId) + ";";
                     sqlite3_exec(db, sqlDelAgend.c_str(), 0, 0, 0);
                 }
 
@@ -2200,4 +2810,16 @@ void FecharModaisBarbearia()
     ctx.cadeiraSelecionadaID = 0;
     ctx.cadeiraSelecionadaParaEncaixe = 0;
     ctx.mostrandoHistorico = false;
+}
+
+void ResetarSessaoBarbearia()
+{
+    ctx.usuarioLogadoId = 0;
+    ctx.cadeiraSelecionadaID = -1;
+    ctx.cadeiraSelecionadaParaEncaixe = -1;
+    g_ComandasPorCadeira.clear();
+    listaHistoricoCadeira.clear();
+    memset(ctx.chavePixMain, 0, sizeof(ctx.chavePixMain));
+    memset(ctx.nomeTitularPix, 0, sizeof(ctx.nomeTitularPix));
+    memset(ctx.caminhoQrCode, 0, sizeof(ctx.caminhoQrCode));
 }

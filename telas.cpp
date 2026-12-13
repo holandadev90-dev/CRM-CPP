@@ -31,16 +31,46 @@
 // Mantenha apenas UMA inclusão do stb_image (use o caminho correto do seu projeto)
 #include "include/stb_image.h"
 
+struct DefinicaoTemaNicho
+{
+    std::string nicho;
+    std::string nomeExibido;
+    std::string caminhoFoto;
+    TemaCRM paletaCores;
+    GLuint texturaCarregada;
+};
+
 static int itemParaExcluirID = -1;
 static bool dispararModalExcluirEstoque = false;
 static GLuint g_TextureQrCode = 0;
 static std::string g_CaminhoAtualCarregado = "";
+static std::vector<DefinicaoTemaNicho> g_CatalogoTemas = {
+    // --- TEMAS EXCLUSIVOS DA BARBEARIA ---
+    {"Barbearia", "Barber Vintage", "assets/fundos/fundo_vintage.jpg", TEMA_DARK_BARBER, 0},
+    {"Barbearia", "Ferramentas", "assets/fundos/fundo_ferramentas.jpg", TEMA_CLASSIC_WOOD, 0},
+    {"Barbearia", "Neon Cyber", "assets/fundos/fundo_neon.jpg", TEMA_NEON_CYBER, 0},
+    {"Barbearia", "Cadeira Couro", "assets/fundos/fundo_cadeira.jpg", TEMA_LIGHT_MINIMAL, 0},
+
+    // --- TEMAS EXCLUSIVOS DO PAINEL ADMIN / SISTEMA ---
+    {"ADMIN", "Executivo Escuro", "", TEMA_CORPORATIVO, 0},
+    {"ADMIN", "Azul Aco Administrativo", "", TEMA_LIGHT_MINIMAL, 0},
+
+    // --- EXEMPLOS PRONTOS PARA OS PRÓXIMOS NICHOS (QUANDO ATIVAR) ---
+    {"Clinica / Consultorio", "Clinica Clean", "", TEMA_CORPORATIVO, 0},
+    {"Salao / Estetica", "Estetica Elegante", "", TEMA_CORPORATIVO, 0},
+    {"Lanchonete", "Gastronomia Dark", "", TEMA_CLASSIC_WOOD, 0},
+    {"Restaurante", "Bistro Dark", "", TEMA_CLASSIC_WOOD, 0}};
 
 // ============================================================
 // DEFINIÇÃO DAS VARIÁVEIS GLOBAIS DE FUNDOS (Fora de qualquer função)
 // ============================================================
 GLuint texturasFundos[4] = {0, 0, 0, 0};
+GLuint g_TexturaFundoAtiva = 0;
 int temaFundoAtual = 0;
+
+// Mantém as texturas organizadas por nicho (hoje Barbearia tem 4; fácil expandir depois)
+static GLuint texturasBarbearia[4] = {0, 0, 0, 0};
+static GLuint texturasCorporativo[4] = {0, 0, 0, 0};
 
 void RenderizarModalExcluirEstoque(sqlite3 *db, int usuario_id);
 
@@ -78,135 +108,6 @@ struct PixConfig
     std::string chave;
     std::string nomeTitular;
 };
-
-void RenderizarJanelaGerenciamento(bool *p_open)
-{
-    if (p_open && *p_open)
-    {
-        ImGui::SetNextWindowSize(ImVec2(800, 500), ImGuiCond_FirstUseEver);
-
-        if (ImGui::Begin("Gerenciamento de Produtos e Servicos", p_open))
-        {
-            if (ImGui::BeginTabBar("ManagerTabs"))
-            {
-                if (ImGui::BeginTabItem("Clientes / Nichos"))
-                {
-                    ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "Painel de Controle - Estabelecimentos Cadastrados");
-                    ImGui::Separator();
-                    ImGui::Spacing();
-
-                    std::vector clientes = obterListaClientes();
-
-                    if (clientes.empty())
-                    {
-                        ImGui::Text("Nenhum cliente cadastrado no sistema no momento.");
-                    }
-                    else
-                    {
-                        if (ImGui::BeginTable("TabelaClientesCRM", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
-                        {
-                            ImGui::TableSetupColumn("ID");
-                            ImGui::TableSetupColumn("Usuario");
-                            ImGui::TableSetupColumn("Nome de Exibicao");
-                            ImGui::TableSetupColumn("Tipo de Negocio");
-                            ImGui::TableSetupColumn("Acoes");
-                            ImGui::TableHeadersRow();
-
-                            for (const auto &c : clientes)
-                            {
-                                ImGui::TableNextRow();
-
-                                ImGui::TableSetColumnIndex(0);
-                                ImGui::Text("%d", c.id);
-
-                                ImGui::TableSetColumnIndex(1);
-                                ImGui::Text("%s", c.username.c_str());
-
-                                ImGui::TableSetColumnIndex(2);
-                                ImGui::Text("%s", c.nomeExibicao.c_str());
-
-                                ImGui::TableSetColumnIndex(3);
-                                ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%s", c.tipoNegocio.c_str());
-
-                                ImGui::TableSetColumnIndex(4);
-                                std::string btnNome = "Editar##" + std::to_string(c.id);
-                                if (ImGui::Button(btnNome.c_str()))
-                                {
-                                    // Ação futura de edição
-                                }
-                            }
-                            ImGui::EndTable();
-                        }
-                    }
-                    ImGui::EndTabItem();
-                }
-
-                if (ImGui::BeginTabItem("Produtos"))
-                {
-                    ImGui::Text("Gerencie seus produtos aqui...");
-                    ImGui::EndTabItem();
-                }
-
-                if (ImGui::BeginTabItem("Servicos"))
-                {
-                    ImGui::Text("Gerencie seus servicos aqui...");
-                    ImGui::EndTabItem();
-                }
-
-                ImGui::EndTabBar();
-            }
-        }
-        ImGui::End();
-    }
-}
-
-void RenderizarJanelaAvancada(bool *p_open)
-{
-    if (p_open && *p_open)
-    {
-        ImGui::SetNextWindowSize(ImVec2(700, 450), ImGuiCond_FirstUseEver);
-
-        if (ImGui::Begin("Configuracoes Avancadas e Relatorios", p_open))
-        {
-            if (ImGui::BeginTabBar("AdvancedTabs"))
-            {
-                if (ImGui::BeginTabItem("Historico de Clientes"))
-                {
-                    ImGui::Text("Aqui voce podera puxar o historico detalhado do cliente.");
-                    ImGui::EndTabItem();
-                }
-
-                if (ImGui::BeginTabItem("Gerenciar / Excluir Clientes"))
-                {
-                    ImGui::Text("Area para exclusao de clientes por ID ou Nome.");
-                    static char buscaCliente[64] = "";
-                    ImGui::InputText("ID ou Nome do Cliente", buscaCliente, IM_ARRAYSIZE(buscaCliente));
-
-                    if (ImGui::Button("Excluir Cliente"))
-                    {
-                        // TODO: Chamar funcao de exclusão do banco
-                    }
-                    ImGui::EndTabItem();
-                }
-
-                if (ImGui::BeginTabItem("Relatorios"))
-                {
-                    ImGui::Text("Geracao de relatorios e metricas do sistema...");
-                    ImGui::EndTabItem();
-                }
-
-                if (ImGui::BeginTabItem("Reclamacoes / Suporte"))
-                {
-                    ImGui::Text("Registro e acompanhamento de reclamacoes.");
-                    ImGui::EndTabItem();
-                }
-
-                ImGui::EndTabBar();
-            }
-        }
-        ImGui::End();
-    }
-}
 
 // ==========================================
 // 1. ESTRUTURA DE ESTADO DA TELA (CLEAN ARCHITECTURE)
@@ -322,6 +223,17 @@ void RenderizarTelaLogin(
                     nomeExibicaoAtual = nomeExibicaoTemp;
                     usuarioLogadoId = obterIdUsuarioPorUsername(loginUsuario);
                     tipoNegocioAtual = obterTipoNegocioPorUsername(loginUsuario);
+
+                    // Preenche automaticamente toda a identidade visual do nicho na sessão global
+                    CarregarTemaNicho(nomeExibicaoAtual, tipoNegocioAtual);
+                    ctx.usuarioLogadoId = usuarioLogadoId;
+
+                    // Sobrescreve com os termos personalizados salvos na conta do usuário (Posto e Profissional)
+                    std::string nichoDb, postoDb, profDb;
+                    obterConfiguracaoNichoUsuario(usuarioLogadoId, nichoDb, postoDb, profDb);
+                    ctx.nomePosto = postoDb;
+                    ctx.nomeProfissional = profDb;
+
                     strcpy(mensagemErro, "");
                 }
                 else
@@ -350,6 +262,41 @@ void RenderizarTelaLogin(
     ImGui::PopStyleColor();
 }
 
+void obterConfiguracaoNichoUsuario(int usuarioId, std::string &tipoNegocioRetorno, std::string &nomePostoRetorno, std::string &nomeProfissionalRetorno)
+{
+    tipoNegocioRetorno = "Geral";
+    nomePostoRetorno = "Estacao";
+    nomeProfissionalRetorno = "Profissional";
+
+    if (!db || usuarioId <= 0)
+        return;
+
+    sqlite3_stmt *stmt = nullptr;
+    const char *sql =
+        "SELECT COALESCE(NULLIF(TRIM(tipo_negocio), ''), 'Geral'), "
+        "       COALESCE(NULLIF(TRIM(nome_posto), ''), 'Estacao'), "
+        "       COALESCE(NULLIF(TRIM(nome_profissional), ''), 'Profissional') "
+        "FROM usuarios WHERE id = ? LIMIT 1;";
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) == SQLITE_OK)
+    {
+        sqlite3_bind_int(stmt, 1, usuarioId);
+        if (sqlite3_step(stmt) == SQLITE_ROW)
+        {
+            const char *nicho = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 0));
+            const char *posto = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 1));
+            const char *prof = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 2));
+
+            if (nicho)
+                tipoNegocioRetorno = nicho;
+            if (posto)
+                nomePostoRetorno = posto;
+            if (prof)
+                nomeProfissionalRetorno = prof;
+        }
+        sqlite3_finalize(stmt);
+    }
+}
 // ==========================================
 // FUNÇÕES AUXILIARES PARA PIX //
 // ==========================================
@@ -493,12 +440,15 @@ void RenderizarModalReceberPix()
 
             ImGui::SameLine();
 
-            // Botão 2: Enviar no WhatsApp
+            // Botão 2: Enviar no WhatsApp (Adaptado ao nome e nicho do estabelecimento)
             if (ImGui::Button("💬 Enviar no WhatsApp", ImVec2(180, 30)))
             {
-                std::string textoMensagem = "💈 *";
-                textoMensagem += (strlen(ctx.nomeTitularPix) > 0 ? ctx.nomeTitularPix : "Barbearia");
-                textoMensagem += "* 💈\n";
+                std::string iconeNicho = (ctx.tema.tipoNegocio.find("Barbearia") != std::string::npos) ? "💈" : "✨";
+                std::string nomeCabecalho = (strlen(ctx.nomeTitularPix) > 0)
+                                                ? std::string(ctx.nomeTitularPix)
+                                                : ctx.tema.nomeEstabelecimento;
+
+                std::string textoMensagem = iconeNicho + " *" + nomeCabecalho + "* " + iconeNicho + "\n";
                 textoMensagem += "___________________________________\n\n";
                 textoMensagem += "Olá! Seguem os dados oficiais para pagamento via *Pix*:\n\n";
                 textoMensagem += "🔑 *Chave Pix:* " + std::string(ctx.chavePixMain) + "\n";
@@ -511,7 +461,7 @@ void RenderizarModalReceberPix()
                 textoMensagem += "\n📌 *Instruções:*\n";
                 textoMensagem += "1. Copie a chave acima e utilize a opção *Pix Copia e Cola* no seu banco.\n";
                 textoMensagem += "\n___________________________________\n";
-                textoMensagem += "Agradecemos a preferência! ✂️✨";
+                textoMensagem += "Agradecemos a preferência! ✨";
 
                 std::string textoEncoded = URLEncode(textoMensagem);
                 std::string url = "https://api.whatsapp.com/send?text=" + textoEncoded;
@@ -535,7 +485,7 @@ void RenderizarModalReceberPix()
 
                 if (g_TextureQrCode != 0)
                 {
-                    ImGui::TextColored(ImVec4(0.3f, 0.7f, 0.9f, 1.0f), "[ QR CODE DA BARBEARIA ]");
+                    ImGui::TextColored(ImVec4(0.3f, 0.7f, 0.9f, 1.0f), "%s", ctx.tema.termoQrCode.c_str());
                     ImGui::Spacing();
 
                     ImGui::SetCursorPosX((ImGui::GetWindowSize().x - 200.0f) * 0.5f);
@@ -762,14 +712,74 @@ void RenderizarModalExcluirEstoque(sqlite3 *db, int usuario_id, int &idParaExclu
 // BOTÃO DE TEMA DO CRM //
 // ==========================================
 
+void CarregarTemaNicho(const std::string &nomeExibicao, const std::string &tipoNegocio)
+{
+    ctx.tema = TemaNicho(); // Reseta para o padrão
+    ctx.tema.nomeEstabelecimento = nomeExibicao.empty() ? "Meu Estabelecimento" : nomeExibicao;
+    ctx.tema.tipoNegocio = tipoNegocio.empty() ? "Geral" : tipoNegocio;
+
+    // Adapta automaticamente os textos conforme o tipo_negocio cadastrado
+    if (ctx.tema.tipoNegocio.find("Salao") != std::string::npos || ctx.tema.tipoNegocio.find("Beleza") != std::string::npos)
+    {
+        ctx.tema.termoUnidade = "ESTACAO";
+        ctx.tema.termoProfissional = "Especialista";
+        ctx.tema.termoBtnAdicionar = "+ Estacao";
+        ctx.tema.termoQrCode = "[ QR CODE DO SALAO ]";
+    }
+    else if (ctx.tema.tipoNegocio.find("Clinica") != std::string::npos || ctx.tema.tipoNegocio.find("Estetica") != std::string::npos)
+    {
+        ctx.tema.termoUnidade = "SALA";
+        ctx.tema.termoProfissional = "Especialista";
+        ctx.tema.termoBtnAdicionar = "+ Sala";
+        ctx.tema.termoQrCode = "[ QR CODE DA CLINICA ]";
+    }
+    else if (ctx.tema.tipoNegocio.find("Barbearia") != std::string::npos)
+    {
+        ctx.tema.termoUnidade = "CADEIRA";
+        ctx.tema.termoProfissional = "Barbeiro";
+        ctx.tema.termoBtnAdicionar = "+ Cadeira";
+        ctx.tema.termoQrCode = "[ QR CODE DA BARBEARIA ]";
+    }
+    else
+    {
+        ctx.tema.termoUnidade = "UNIDADE";
+        ctx.tema.termoProfissional = "Profissional";
+        ctx.tema.termoBtnAdicionar = "+ Profissional";
+        ctx.tema.termoQrCode = "[ QR CODE PIX ]";
+    }
+}
+
+void AplicarTemaPorNicho(const std::string &tipoNegocio, const std::string &cargo, int indiceTema)
+{
+    std::string chaveNicho = (cargo == "ADMIN") ? "ADMIN" : tipoNegocio;
+
+    // Filtra apenas os temas pertencentes àquela área
+    std::vector<const DefinicaoTemaNicho *> temasDaArea;
+    for (const auto &item : g_CatalogoTemas)
+    {
+        if (item.nicho == chaveNicho)
+            temasDaArea.push_back(&item);
+    }
+
+    if (temasDaArea.empty())
+    {
+        g_TexturaFundoAtiva = 0;
+        AplicarTema(TEMA_CORPORATIVO);
+        return;
+    }
+
+    int idxSeguro = (indiceTema >= 0 && indiceTema < (int)temasDaArea.size()) ? indiceTema : 0;
+    const DefinicaoTemaNicho *selecionado = temasDaArea[idxSeguro];
+
+    AplicarTema(selecionado->paletaCores);
+    g_TexturaFundoAtiva = selecionado->texturaCarregada;
+}
+
 void AplicarTema(TemaCRM tema)
 {
-    temaFundoAtual = (int)tema; // Sincroniza o índice da foto de fundo!
-
     ImGuiStyle &style = ImGui::GetStyle();
     ImVec4 *colors = style.Colors;
 
-    // --- GEOMETRIA GLOBAL ---
     style.WindowRounding = 6.0f;
     style.ChildRounding = 5.0f;
     style.FrameRounding = 4.0f;
@@ -831,35 +841,47 @@ void AplicarTema(TemaCRM tema)
         colors[ImGuiCol_TableRowBgAlt] = ImVec4(0.00f, 1.00f, 0.80f, 0.04f);
         break;
 
-    case TEMA_LIGHT_MINIMAL:                                            // --- TEMA CADEIRA (COM MODAIS ESCUROS E LEITURA PERFEITA) ---
-        colors[ImGuiCol_WindowBg] = ImVec4(0.14f, 0.16f, 0.20f, 0.92f); // Fundo escuro azulado elegante
-        colors[ImGuiCol_PopupBg] = ImVec4(0.12f, 0.14f, 0.18f, 0.96f);  // Modais escuros
-        colors[ImGuiCol_ChildBg] = ImVec4(0.09f, 0.10f, 0.13f, 0.60f);  // Cards e subseções
-
+    case TEMA_LIGHT_MINIMAL:
+        colors[ImGuiCol_WindowBg] = ImVec4(0.14f, 0.16f, 0.20f, 0.92f);
+        colors[ImGuiCol_PopupBg] = ImVec4(0.12f, 0.14f, 0.18f, 0.96f);
+        colors[ImGuiCol_ChildBg] = ImVec4(0.09f, 0.10f, 0.13f, 0.60f);
         colors[ImGuiCol_TitleBg] = ImVec4(0.18f, 0.25f, 0.35f, 1.00f);
         colors[ImGuiCol_TitleBgActive] = ImVec4(0.22f, 0.32f, 0.45f, 1.00f);
         colors[ImGuiCol_Header] = ImVec4(0.25f, 0.36f, 0.50f, 0.90f);
         colors[ImGuiCol_HeaderHovered] = ImVec4(0.32f, 0.45f, 0.60f, 1.00f);
-
-        // Botões padrão do tema (Azul aço nítido)
         colors[ImGuiCol_Button] = ImVec4(0.22f, 0.34f, 0.48f, 0.90f);
         colors[ImGuiCol_ButtonHovered] = ImVec4(0.30f, 0.44f, 0.60f, 1.00f);
         colors[ImGuiCol_ButtonActive] = ImVec4(0.16f, 0.26f, 0.38f, 1.00f);
-
-        // Texto BRANCO para dar leitura total às fontes verdes e amarelas
         colors[ImGuiCol_Text] = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);
         colors[ImGuiCol_TextDisabled] = ImVec4(0.60f, 0.65f, 0.70f, 1.00f);
-
-        // Inputs com fundo escuro sutil
         colors[ImGuiCol_FrameBg] = ImVec4(0.08f, 0.09f, 0.12f, 0.90f);
         colors[ImGuiCol_FrameBgHovered] = ImVec4(0.12f, 0.14f, 0.18f, 1.00f);
         colors[ImGuiCol_FrameBgActive] = ImVec4(0.06f, 0.07f, 0.10f, 1.00f);
-
-        // Bordas e Tabelas
         colors[ImGuiCol_Border] = ImVec4(0.30f, 0.40f, 0.50f, 0.50f);
         colors[ImGuiCol_TableHeaderBg] = ImVec4(0.20f, 0.30f, 0.42f, 1.00f);
         colors[ImGuiCol_TableBorderStrong] = ImVec4(0.30f, 0.40f, 0.50f, 0.80f);
         colors[ImGuiCol_TableBorderLight] = ImVec4(0.20f, 0.25f, 0.32f, 0.50f);
+        colors[ImGuiCol_TableRowBgAlt] = ImVec4(1.00f, 1.00f, 1.00f, 0.03f);
+        break;
+
+    case TEMA_CORPORATIVO:
+    default:
+        g_TexturaFundoAtiva = 0; // Garante que tema corporativo nunca puxa foto de nicho
+        colors[ImGuiCol_WindowBg] = ImVec4(0.09f, 0.11f, 0.15f, 0.98f);
+        colors[ImGuiCol_PopupBg] = ImVec4(0.11f, 0.13f, 0.18f, 0.98f);
+        colors[ImGuiCol_ChildBg] = ImVec4(0.07f, 0.09f, 0.12f, 0.75f);
+        colors[ImGuiCol_TitleBg] = ImVec4(0.14f, 0.22f, 0.34f, 1.00f);
+        colors[ImGuiCol_TitleBgActive] = ImVec4(0.18f, 0.30f, 0.46f, 1.00f);
+        colors[ImGuiCol_Header] = ImVec4(0.20f, 0.34f, 0.52f, 0.90f);
+        colors[ImGuiCol_HeaderHovered] = ImVec4(0.26f, 0.42f, 0.62f, 1.00f);
+        colors[ImGuiCol_Button] = ImVec4(0.20f, 0.36f, 0.56f, 0.95f);
+        colors[ImGuiCol_ButtonHovered] = ImVec4(0.28f, 0.46f, 0.68f, 1.00f);
+        colors[ImGuiCol_ButtonActive] = ImVec4(0.15f, 0.28f, 0.44f, 1.00f);
+        colors[ImGuiCol_Text] = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);
+        colors[ImGuiCol_TextDisabled] = ImVec4(0.55f, 0.60f, 0.68f, 1.00f);
+        colors[ImGuiCol_FrameBg] = ImVec4(0.13f, 0.16f, 0.22f, 0.95f);
+        colors[ImGuiCol_Border] = ImVec4(0.25f, 0.35f, 0.48f, 0.55f);
+        colors[ImGuiCol_TableHeaderBg] = ImVec4(0.18f, 0.28f, 0.42f, 1.00f);
         colors[ImGuiCol_TableRowBgAlt] = ImVec4(1.00f, 1.00f, 1.00f, 0.03f);
         break;
     }
@@ -903,9 +925,58 @@ bool BotaoCancelar(const char *label, ImVec2 tamanho)
 
 void CarregarFundosTemas()
 {
-    int w, h;
-    texturasFundos[0] = CarregarTexturaImagem("assets/fundos/fundo_vintage.jpg", &w, &h);
-    texturasFundos[1] = CarregarTexturaImagem("assets/fundos/fundo_ferramentas.jpg", &w, &h);
-    texturasFundos[2] = CarregarTexturaImagem("assets/fundos/fundo_neon.jpg", &w, &h);
-    texturasFundos[3] = CarregarTexturaImagem("assets/fundos/fundo_cadeira.jpg", &w, &h);
+    for (auto &item : g_CatalogoTemas)
+    {
+        if (!item.caminhoFoto.empty())
+        {
+            int w = 0, h = 0;
+            item.texturaCarregada = CarregarTexturaImagem(item.caminhoFoto.c_str(), &w, &h);
+        }
+        else
+        {
+            item.texturaCarregada = 0;
+        }
+    }
 }
+
+void RenderizarSeletorTemaPorNicho(int usuarioId, const std::string &tipoNegocio, const std::string &cargo)
+{
+    std::string chaveNicho = (cargo == "ADMIN") ? "ADMIN" : tipoNegocio;
+
+    std::vector<const DefinicaoTemaNicho *> temasDaArea;
+    for (const auto &item : g_CatalogoTemas)
+    {
+        if (item.nicho == chaveNicho)
+            temasDaArea.push_back(&item);
+    }
+
+    ImGui::TextDisabled("Temas (%s):", chaveNicho.c_str());
+    ImGui::Separator();
+
+    if (temasDaArea.empty())
+    {
+        if (ImGui::Selectable("Corporativo Padrao", true))
+        {
+            AplicarTema(TEMA_CORPORATIVO);
+            salvarTemaUsuario(usuarioId, 0);
+        }
+        return;
+    }
+
+    int temaAtualConta = obterTemaUsuario(usuarioId);
+    if (temaAtualConta < 0 || temaAtualConta >= (int)temasDaArea.size())
+        temaAtualConta = 0;
+
+    for (int i = 0; i < (int)temasDaArea.size(); i++)
+    {
+        if (ImGui::Selectable(temasDaArea[i]->nomeExibido.c_str(), temaAtualConta == i))
+        {
+            AplicarTemaPorNicho(tipoNegocio, cargo, i);
+            salvarTemaUsuario(usuarioId, i);
+        }
+    }
+}
+
+// =========================================================================
+// TABELA CENTRAL DE TEMAS POR ÁREA (PARA ADICIONAR NOVOS TEMAS, BASTA INCLUIR AQUI)
+// =========================================================================

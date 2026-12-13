@@ -564,7 +564,6 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
 
                                 if (idAguardandoConfirmacao == idItem)
                                 {
-                                    // Botão de Confirmação Compacto (Vermelho)
                                     if (BotaoCancelar("Sim?##btnCrt", ImVec2(48, 24)))
                                     {
                                         if (db != nullptr)
@@ -579,7 +578,6 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
 
                                     ImGui::SameLine(0, 4);
 
-                                    // Botão X de Cancelamento (Compacto e bem visível)
                                     if (ImGui::Button("X##btnCancDel", ImVec2(24, 24)))
                                     {
                                         idAguardandoConfirmacao = -1;
@@ -587,7 +585,6 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                                 }
                                 else
                                 {
-                                    // Botão Excluir Padrão
                                     if (BotaoCancelar("Excluir##btnDel", ImVec2(54, 24)))
                                     {
                                         idAguardandoConfirmacao = idItem;
@@ -642,10 +639,12 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                 ImGui::SameLine(0, 20);
                 if (BotaoSucesso("Confirmar Venda##btnConfVenda", ImVec2(150, 32)))
                 {
+                    char nomeItemBuf[128] = "Item Estoque";
+                    char tipoItemBuf[64] = "Produto";
                     double custoItem = 0.0, vendaItem = 0.0;
                     int estoqueAtual = 0;
 
-                    std::string sqlBuscaPrecos = "SELECT custo, venda, estoque FROM estoque_barbearia WHERE id = ? AND usuario_id = ?;";
+                    std::string sqlBuscaPrecos = "SELECT nome, tipo, custo, venda, estoque FROM estoque_barbearia WHERE id = ? AND usuario_id = ?;";
                     sqlite3_stmt *stmtPreco;
                     if (sqlite3_prepare_v2(db, sqlBuscaPrecos.c_str(), -1, &stmtPreco, nullptr) == SQLITE_OK)
                     {
@@ -653,42 +652,75 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                         sqlite3_bind_int(stmtPreco, 2, usuario_id);
                         if (sqlite3_step(stmtPreco) == SQLITE_ROW)
                         {
-                            custoItem = sqlite3_column_double(stmtPreco, 0);
-                            vendaItem = sqlite3_column_double(stmtPreco, 1);
-                            estoqueAtual = sqlite3_column_int(stmtPreco, 2);
+                            const unsigned char *n = sqlite3_column_text(stmtPreco, 0);
+                            const unsigned char *t = sqlite3_column_text(stmtPreco, 1);
+                            if (n)
+                                strncpy(nomeItemBuf, (const char *)n, sizeof(nomeItemBuf) - 1);
+                            if (t)
+                                strncpy(tipoItemBuf, (const char *)t, sizeof(tipoItemBuf) - 1);
+
+                            custoItem = sqlite3_column_double(stmtPreco, 2);
+                            vendaItem = sqlite3_column_double(stmtPreco, 3);
+                            estoqueAtual = sqlite3_column_int(stmtPreco, 4);
                         }
                         sqlite3_finalize(stmtPreco);
                     }
 
-                    if (qtdVendaDesejada > estoqueAtual || estoqueAtual <= 0)
+                    bool ehServico = (std::string(tipoItemBuf) == "Servico");
+
+                    if (!ehServico && (qtdVendaDesejada > estoqueAtual || estoqueAtual <= 0))
                     {
                         mostrarAvisoEstoqueInsuficiente = true;
                     }
                     else
                     {
                         double lucroTransacao = (vendaItem - custoItem) * qtdVendaDesejada;
+                        double valorBrutoVenda = vendaItem * qtdVendaDesejada;
 
-                        std::string sqlUpdate = "UPDATE estoque_barbearia SET estoque = MAX(0, estoque - ?) WHERE id = ? AND usuario_id = ? AND estoque >= ?;";
-                        sqlite3_stmt *stmtUpdate;
-                        if (sqlite3_prepare_v2(db, sqlUpdate.c_str(), -1, &stmtUpdate, nullptr) == SQLITE_OK)
+                        // 1. Baixa de estoque e histórico de mercadoria APENAS se não for Serviço
+                        if (!ehServico)
                         {
-                            sqlite3_bind_int(stmtUpdate, 1, qtdVendaDesejada);
-                            sqlite3_bind_int(stmtUpdate, 2, idProdutoVendendo);
-                            sqlite3_bind_int(stmtUpdate, 3, usuario_id);
-                            sqlite3_bind_int(stmtUpdate, 4, qtdVendaDesejada);
-                            sqlite3_step(stmtUpdate);
-                            sqlite3_finalize(stmtUpdate);
+                            std::string sqlUpdate = "UPDATE estoque_barbearia SET estoque = MAX(0, estoque - ?) WHERE id = ? AND usuario_id = ? AND estoque >= ?;";
+                            sqlite3_stmt *stmtUpdate;
+                            if (sqlite3_prepare_v2(db, sqlUpdate.c_str(), -1, &stmtUpdate, nullptr) == SQLITE_OK)
+                            {
+                                sqlite3_bind_int(stmtUpdate, 1, qtdVendaDesejada);
+                                sqlite3_bind_int(stmtUpdate, 2, idProdutoVendendo);
+                                sqlite3_bind_int(stmtUpdate, 3, usuario_id);
+                                sqlite3_bind_int(stmtUpdate, 4, qtdVendaDesejada);
+                                sqlite3_step(stmtUpdate);
+                                sqlite3_finalize(stmtUpdate);
+                            }
+
+                            std::string sqlHist = "INSERT INTO historico_vendas (item_id, quantidade, lucro_total, data_venda) VALUES (?, ?, ?, datetime('now', 'localtime'));";
+                            sqlite3_stmt *stmtHist;
+                            if (sqlite3_prepare_v2(db, sqlHist.c_str(), -1, &stmtHist, nullptr) == SQLITE_OK)
+                            {
+                                sqlite3_bind_int(stmtHist, 1, idProdutoVendendo);
+                                sqlite3_bind_int(stmtHist, 2, qtdVendaDesejada);
+                                sqlite3_bind_double(stmtHist, 3, lucroTransacao);
+                                sqlite3_step(stmtHist);
+                                sqlite3_finalize(stmtHist);
+                            }
                         }
 
-                        std::string sqlHist = "INSERT INTO historico_vendas (item_id, quantidade, lucro_total) VALUES (?, ?, ?);";
-                        sqlite3_stmt *stmtHist;
-                        if (sqlite3_prepare_v2(db, sqlHist.c_str(), -1, &stmtHist, nullptr) == SQLITE_OK)
+                        // 2. Grava na Fonte Única de Faturamento com a coluna 'tipo' explícita
+                        std::string prefixoCat = ehServico ? "" : "[Produto] ";
+                        std::string descVenda = prefixoCat + std::string(nomeItemBuf) + " (" + std::to_string(qtdVendaDesejada) + "x)";
+                        const char *tipoGravacao = ehServico ? "Servico" : "Produto";
+
+                        std::string sqlFat = "INSERT INTO faturamento_historico (usuario_id, barbeiro_id, cliente, servico, valor, data, tipo) "
+                                             "VALUES (?, 0, 'Venda Balcao', ?, ?, datetime('now', 'localtime'), ?);";
+                        sqlite3_stmt *stmtFat = nullptr;
+                        if (sqlite3_prepare_v2(db, sqlFat.c_str(), -1, &stmtFat, nullptr) == SQLITE_OK)
                         {
-                            sqlite3_bind_int(stmtHist, 1, idProdutoVendendo);
-                            sqlite3_bind_int(stmtHist, 2, qtdVendaDesejada);
-                            sqlite3_bind_double(stmtHist, 3, lucroTransacao);
-                            sqlite3_step(stmtHist);
-                            sqlite3_finalize(stmtHist);
+                            int idContaVenda = (ctx.usuarioLogadoId > 0) ? ctx.usuarioLogadoId : usuario_id;
+                            sqlite3_bind_int(stmtFat, 1, idContaVenda);
+                            sqlite3_bind_text(stmtFat, 2, descVenda.c_str(), -1, SQLITE_TRANSIENT);
+                            sqlite3_bind_double(stmtFat, 3, (double)valorBrutoVenda);
+                            sqlite3_bind_text(stmtFat, 4, tipoGravacao, -1, SQLITE_STATIC);
+                            sqlite3_step(stmtFat);
+                            sqlite3_finalize(stmtFat);
                         }
                     }
                     idProdutoVendendo = 0;

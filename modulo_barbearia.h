@@ -21,7 +21,7 @@ struct ItemComandaLancado
 extern std::map<int, std::vector<ItemComandaLancado>> g_ComandasPorCadeira;
 
 void CadeirasBarber();
-void CarregarHistoricoCadeira(sqlite3 *db, int cadeiraID, int dias = 30);
+void CarregarHistoricoCadeira(sqlite3 *db, int usuarioId, int cadeiraID, int dias);
 bool ChecarAgendamentoAtrasado(sqlite3 *db, int barbeiroID);
 void RenderizarModalAlertaAtraso();
 void RenderizarModalFechamento(sqlite3 *db);
@@ -36,3 +36,4 @@ void RenderizarModalAdicionarFoto(sqlite3 *db);
 
 // Controle de estado chamado pelo Core
 void FecharModaisBarbearia();
+void ResetarSessaoBarbearia();

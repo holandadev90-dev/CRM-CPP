@@ -6,18 +6,30 @@
 #include <GL/gl.h>
 #include "modulos.h"
 #include "modulo_barbearia.h"
+#include "modulo_admin.h"
 
 enum TemaCRM
 {
     TEMA_DARK_BARBER = 0,
-    TEMA_CLASSIC_WOOD,
-    TEMA_NEON_CYBER,
-    TEMA_LIGHT_MINIMAL
+    TEMA_CLASSIC_WOOD = 1,
+    TEMA_NEON_CYBER = 2,
+    TEMA_LIGHT_MINIMAL = 3,
+    TEMA_CORPORATIVO = 4 // Visual limpo para Login, Admin e nichos sem foto de barbearia
 };
 
 // Variáveis globais de fundos e temas (armazenadas na memória em telas.cpp)
 extern GLuint texturasFundos[4];
 extern int temaFundoAtual;
+
+struct TemaNicho
+{
+    std::string nomeEstabelecimento = "Meu Estabelecimento";
+    std::string tipoNegocio = "Geral";
+    std::string termoUnidade = "CADEIRA";           // Ou "ESTACAO", "SALA", "BOX"
+    std::string termoProfissional = "Profissional"; // Em vez de "Barbeiro"
+    std::string termoBtnAdicionar = "+ Cadeira";
+    std::string termoQrCode = "[ QR CODE DE PAGAMENTO ]";
+};
 
 struct CadeirasContext
 {
@@ -37,7 +49,7 @@ struct CadeirasContext
     int horaIndex = 8;    // 08:00
     int minIndex = 0;     // :00
     int filtroAgenda = 0; // 0 = Hoje, 1 = Próximos 7 Dias, 2 = Todos
-    int usuarioLogadoId = 1;
+    int usuarioLogadoId = 0;
     float valorServico = 40.0f;
     float valorEncaixe = 40.0f;
 
@@ -59,6 +71,8 @@ struct CadeirasContext
     // Mensagens
     std::string mensagemErroConflito = "";
     std::string erroSenhaExclusao = "";
+    std::string nomePosto = "Estacao";
+    std::string nomeProfissional = "Profissional";
 
     // Configuração do Pix
     char chavePixMain[100] = "";     // Ex: "123.456.789-00" ou "contato@barbearia.com"
@@ -67,9 +81,11 @@ struct CadeirasContext
     bool modalReceberPix = false;    // Controla o modal de cobrança/checkout
     float valorCobrancaAtual = 0.0f; // Valor que vai aparecer no QR Code
     char caminhoQrCode[256] = "";
+    TemaNicho tema;
 };
-
+GLuint CarregarTexturaImagem(const char *filename, int *out_width, int *out_height);
 extern CadeirasContext ctx;
+
 // ============================================================================
 // CORE / GERENCIAMENTO GLOBAL DE TELAS E JANELAS E TEMAS
 // ============================================================================
@@ -84,6 +100,8 @@ void RenderizarTelaLogin(
     std::string &tipoNegocioAtual,
     char *mensagemErro);
 
+void obterConfiguracaoNichoUsuario(int usuarioId, std::string &tipoNegocioRetorno, std::string &nomePostoRetorno, std::string &nomeProfissionalRetorno);
+void CarregarTemaNicho(const std::string &nomeExibicao, const std::string &tipoNegocio);
 void RenderizarTelaPrincipal(bool *p_open, sqlite3 *db, int usuario_id, std::string tipoNegocio);
 void AplicarTema(TemaCRM tema);
 void RenderizarTituloModal(const char *texto);
@@ -91,19 +109,14 @@ bool BotaoSucesso(const char *label, ImVec2 tamanho = ImVec2(0, 0));
 bool BotaoCancelar(const char *label, ImVec2 tamanho = ImVec2(0, 0));
 void CarregarFundosTemas();
 void FecharTodasAsJanelasExclusivas();
+void AplicarTemaPorNicho(const std::string &tipoNegocio, const std::string &cargo, int indiceTema);
+void RenderizarSeletorTemaPorNicho(int usuarioId, const std::string &tipoNegocio, const std::string &cargo);
 
 // Helpers globais de imagem, texto e data
-GLuint CarregarTexturaImagem(const char *filename, int *out_width, int *out_height);
+extern GLuint g_TexturaFundoAtiva;
 void CopiarImagemParaClipboard(const char *caminhoArquivo);
 std::string URLEncode(const std::string &value);
 std::string ObterDataAtualTelas();
-
-// ============================================================================
-// MÓDULO: GERENCIAMENTO E PAINÉIS ADMINISTRATIVOS
-// ============================================================================
-
-void RenderizarJanelaGerenciamento(bool *p_open);
-void RenderizarJanelaAvancada(bool *p_open);
 
 // ============================================================================
 // MÓDULO: PRODUTOS, ESTOQUE E SERVIÇOS (Reutilizável entre nichos)

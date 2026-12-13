@@ -1,6 +1,7 @@
 #include <iostream>
 #include <string>
 #include <cstring>
+#include <algorithm>
 #include "imgui.h"
 #include "backends/imgui_impl_glfw.h"
 #include "backends/imgui_impl_opengl3.h"
@@ -80,7 +81,8 @@ int main()
     // Inicializa os backends (o próprio OpenGL3 constrói a fonte automaticamente agora)
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 130");
-    // 2. Agora o contexto OpenGL está pronto para carregar as fotos dos temas
+
+    // Agora o contexto OpenGL está pronto para carregar as fotos dos temas
     CarregarFundosTemas();
     AplicarTema(TEMA_DARK_BARBER);
 
@@ -92,7 +94,7 @@ int main()
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        // 2. Renderização das janelas principais do ImGui
+        // Renderização das janelas principais do ImGui
         if (!usuarioLogado)
         {
             RenderizarTelaLogin(
@@ -104,52 +106,90 @@ int main()
                 usuarioLogadoId,
                 tipoNegocioAtual,
                 mensagemErro);
+
+            // Assim que o usuario acabar de logar, vincula o ID, carrega o Pix e restaura o tema salvo da conta
+            if (usuarioLogado)
+            {
+                ctx.usuarioLogadoId = usuarioLogadoId;
+                InicializarDadosPix(db);
+                AplicarTemaPorNicho(tipoNegocioAtual, cargoAtual, obterTemaUsuario(usuarioLogadoId));
+            }
         }
         else
         {
+            // Faz o Painel Principal acompanhar 100% da janela/navegador/celular em tempo real
+            const ImGuiViewport *viewport = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(viewport->WorkPos);
+            ImGui::SetNextWindowSize(viewport->WorkSize);
+
+            ImGuiWindowFlags flagsPainel = ImGuiWindowFlags_NoCollapse |
+                                           ImGuiWindowFlags_NoResize |
+                                           ImGuiWindowFlags_NoMove |
+                                           ImGuiWindowFlags_NoBringToFrontOnFocus;
+
             // Cria um título dinâmico com o nicho da empresa logada
-            std::string tituloPainel = "Painel Principal - CRM (" + tipoNegocioAtual + ")";
-            ImGui::Begin(tituloPainel.c_str(), NULL, ImGuiWindowFlags_NoCollapse);
-            ImGui::SetWindowSize(ImVec2(650, 420), ImGuiCond_Once);
+            std::string tituloPainel = "Painel Principal - CRM (" + tipoNegocioAtual + ")###PainelPrincipalCRM";
+            ImGui::Begin(tituloPainel.c_str(), NULL, flagsPainel);
 
             // --- DESENHA A FOTO DE FUNDO DO TEMA ATUAL ---
             ImVec2 posWin = ImGui::GetWindowPos();
             ImVec2 sizeWin = ImGui::GetWindowSize();
 
-            if (texturasFundos[temaFundoAtual] != 0)
+            if (g_TexturaFundoAtiva != 0)
             {
                 ImGui::GetWindowDrawList()->AddImage(
-                    (void *)(intptr_t)texturasFundos[temaFundoAtual],
+                    (void *)(intptr_t)g_TexturaFundoAtiva,
                     posWin,
                     ImVec2(posWin.x + sizeWin.x, posWin.y + sizeWin.y),
                     ImVec2(0, 0), ImVec2(1, 1),
-                    IM_COL32(255, 255, 255, 85) // Reduzido para 85 para dar mais destaque às fotos internas e textos
-                );
+                    IM_COL32(255, 255, 255, 85));
             }
 
-            // Mostra o nome, perfil e o nicho de forma clara
-            ImGui::Text("Bem-vindo, %s! (Perfil: %s | Negocio: %s)", nomeExibicaoAtual.c_str(), cargoAtual.c_str(), tipoNegocioAtual.c_str());
+            // Cabeçalho responsivo (adapta o texto e o botão Gerenciar Estoque para celular ou monitor)
+            float larguraDisponivelTopo = ImGui::GetContentRegionAvail().x;
+            bool cabecalhoEstreito = (larguraDisponivelTopo < 680.0f);
 
-            // --- BOTÃO DE ESTOQUE NO CANTO SUPERIOR DIREITO ---
-            float larguraJanela = ImGui::GetWindowWidth();
-            float larguraBotao = 210.0f;
-            float margemDireita = 20.0f;
+            char textoBoasVindas[256];
+            snprintf(textoBoasVindas, sizeof(textoBoasVindas), "Bem-vindo, %s! (Perfil: %s | Negocio: %s)",
+                     nomeExibicaoAtual.c_str(), cargoAtual.c_str(), tipoNegocioAtual.c_str());
 
-            ImGui::SameLine();
-            ImGui::SetCursorPosX(larguraJanela - larguraBotao - margemDireita);
-
-            if (ImGui::Button("\xF0\x9F\x93\xA6 Gerenciar Estoque", ImVec2(210.0f, 30.0f)))
+            if (cabecalhoEstreito)
             {
-                bool estavaAberto = showProdutosWindow;
-                FecharTodasAsJanelasExclusivas();
-                showProdutosWindow = !estavaAberto;
+                ImGui::TextWrapped("%s", textoBoasVindas);
             }
-
-            ImGui::Separator();
-            ImGui::Spacing();
+            else
+            {
+                ImGui::AlignTextToFramePadding();
+                ImGui::Text("%s", textoBoasVindas);
+            }
 
             if (cargoAtual != "ADMIN")
             {
+                // --- BOTÃO DE ESTOQUE RESPONSIVO (APENAS PARA ESTABELECIMENTOS) ---
+                float larguraBotaoEstoque = cabecalhoEstreito ? larguraDisponivelTopo : 210.0f;
+
+                if (!cabecalhoEstreito)
+                {
+                    ImGui::SameLine();
+                    float posXBotao = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - larguraBotaoEstoque;
+                    ImGui::SetCursorPosX(posXBotao);
+                }
+                else
+                {
+                    ImGui::Spacing();
+                }
+
+                if (ImGui::Button("\xF0\x9F\x93\xA6 Gerenciar Estoque", ImVec2(larguraBotaoEstoque, 32.0f)))
+                {
+                    bool estavaAberto = showProdutosWindow;
+                    FecharTodasAsJanelasExclusivas();
+                    showProdutosWindow = !estavaAberto;
+                }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+
                 if (tipoNegocioAtual == "Barbearia")
                 {
                     ImGui::TextColored(ImVec4(0.2f, 0.8f, 1.0f, 1.0f), "[Modulo Barbearia Ativo]");
@@ -168,47 +208,31 @@ int main()
                     CadeirasBarber();
                 }
             }
-
-            // SE FOR ADMIN: Mostra os botões de gerenciamento do sistema
-            if (cargoAtual == "ADMIN")
+            else
             {
-                if (ImGui::Button("Cadastrar Novo Usuario", ImVec2(200, 30)))
-                {
-                    abrir_modal_usuario = true;
-                }
-
-                ImGui::SameLine();
-
-                if (ImGui::Button("Gerenciar Clientes / Sistema", ImVec2(220, 30)))
-                {
-                    showManagerWindow = true;
-                }
-
-                ImGui::SameLine();
-
-                if (ImGui::Button("Configuracoes e Relatorios", ImVec2(220, 30)))
-                {
-                    showAdvancedWindow = true;
-                }
-
+                ImGui::Separator();
                 ImGui::Spacing();
 
-                if (ImGui::Button("Gerenciador Financeiro", ImVec2(200, 30)))
-                {
-                    showFinanceiroWindow = true;
-                }
-
-                ImGui::Spacing();
+                RenderizarPainelAdmin(db, usuarioLogadoId);
             }
 
+            // Respiro antes do rodapé para nunca colar no último card
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
             // Botão de Logout comum a todos
-            if (ImGui::Button("Sair / Logout", ImVec2(120, 30)))
+            if (ImGui::Button("Sair / Logout", ImVec2(125, 32)))
             {
                 usuarioLogado = false;
                 cargoAtual = "";
                 nomeExibicaoAtual = "";
                 usuarioLogadoId = -1;
                 tipoNegocioAtual = "";
+
+                // Limpeza completa do contexto do módulo (evita vazamento entre sessões)
+                ResetarSessaoBarbearia();
+                FecharTodasAsJanelasExclusivas();
 
                 showClientesWindow = false;
                 showProdutosWindow = false;
@@ -219,166 +243,27 @@ int main()
 
                 memset(loginUsuario, 0, sizeof(loginUsuario));
                 memset(loginSenha, 0, sizeof(loginSenha));
+
+                // Volta ao tema padrão na tela de login
+                AplicarTema(TEMA_CORPORATIVO);
             }
 
-            // Alinha no mesmo nível, no canto inferior
-            ImGui::SameLine();
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 15.0f);
+            // Alinha no mesmo nível, no rodapé
+            ImGui::SameLine(0.0f, 12.0f);
 
-            // Botão menor/compacto para abrir a seleção de temas
-            if (ImGui::Button("Tema", ImVec2(80, 30)))
+            if (ImGui::Button("Tema", ImVec2(85, 32)))
             {
                 ImGui::OpenPopup("PopupSeletorTema");
             }
 
-            // Menu Popup discreto de Temas
             if (ImGui::BeginPopup("PopupSeletorTema"))
             {
-                ImGui::TextDisabled("Selecione o Tema:");
-                ImGui::Separator();
-
-                static int temaSelecionado = 0;
-                const char *nomesTemas[] = {"Barber Vintage", "Ferramentas", "Neon Cyber", "Cadeira Couro"};
-
-                for (int i = 0; i < 4; i++)
-                {
-                    if (ImGui::Selectable(nomesTemas[i], temaSelecionado == i))
-                    {
-                        temaSelecionado = i;
-                        AplicarTema((TemaCRM)temaSelecionado);
-                    }
-                }
-
+                RenderizarSeletorTemaPorNicho(usuarioLogadoId, tipoNegocioAtual, cargoAtual);
                 ImGui::EndPopup();
             }
 
-            ImGui::End(); // Fecha a janela do Painel Principal
-        }
-
-        // --- JANELA PARA CADASTRAR NOVO USUÁRIO DO SISTEMA ---
-        if (abrir_modal_usuario)
-        {
-            if (!usuarioLogado || cargoAtual != "ADMIN")
-            {
-                abrir_modal_usuario = false;
-            }
-            else
-            {
-                ImGui::SetNextWindowSize(ImVec2(400, 440), ImGuiCond_Once);
-                if (ImGui::Begin("Cadastrar Acesso ao Sistema", &abrir_modal_usuario, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize))
-                {
-                    static char novoUser[64] = "";
-                    static char novaSenha[64] = "";
-                    static char nomeCompleto[128] = "";
-                    static char cpfAdmin[32] = "";
-                    static int tipoSelecionado = 0;
-                    static int nichoSelecionado = 0;
-                    static char msgRetorno[128] = "";
-                    static bool sucesso = false;
-
-                    ImGui::Text("Preencha os dados do novo acesso:");
-                    ImGui::Separator();
-                    ImGui::Spacing();
-
-                    ImGui::InputText("Usuario / Login", novoUser, IM_ARRAYSIZE(novoUser));
-                    ImGui::InputText("Senha", novaSenha, IM_ARRAYSIZE(novaSenha), ImGuiInputTextFlags_Password);
-                    ImGui::InputText("Nome de Exibicao", nomeExibicaoAtual.data(), nomeExibicaoAtual.capacity());
-
-                    ImGui::Spacing();
-                    ImGui::Text("Tipo de Perfil:");
-                    ImGui::RadioButton("Cliente", &tipoSelecionado, 0);
-                    ImGui::SameLine();
-                    ImGui::RadioButton("Administrador", &tipoSelecionado, 1);
-
-                    ImGui::Spacing();
-                    ImGui::Separator();
-                    ImGui::Spacing();
-
-                    if (tipoSelecionado == 0)
-                    {
-                        ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.5f, 1.0f), "Configuracao do Cliente:");
-                        ImGui::Spacing();
-                        ImGui::Text("Tipo de Negocio / Modulo:");
-                        const char *nichos[] = {"Barbearia", "Restaurante", "Lanchonete", "Geral"};
-                        ImGui::Combo("##nicho", &nichoSelecionado, nichos, IM_ARRAYSIZE(nichos));
-                        ImGui::Spacing();
-                    }
-                    else
-                    {
-                        ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Dados de Seguranca do Admin:");
-                        ImGui::InputText("Nome Completo", nomeCompleto, IM_ARRAYSIZE(nomeCompleto));
-                        ImGui::InputText("CPF / Identificacao", cpfAdmin, IM_ARRAYSIZE(cpfAdmin));
-                        ImGui::Spacing();
-                    }
-
-                    ImGui::Separator();
-                    ImGui::Spacing();
-
-                    if (ImGui::Button("Salvar no Banco", ImVec2(140, 30)))
-                    {
-                        if (strlen(novoUser) > 0 && strlen(novaSenha) > 0)
-                        {
-                            std::string tipoStr = (tipoSelecionado == 1) ? "ADMIN" : "CLIENTE";
-                            const char *nichosArr[] = {"Barbearia", "Restaurante", "Lanchonete", "Geral"};
-                            std::string nichoStr = (tipoSelecionado == 0) ? nichosArr[nichoSelecionado] : "Sistema";
-                            std::string cpfStr = (tipoSelecionado == 1) ? cpfAdmin : "";
-                            std::string exibicaoStr = novoUser;
-
-                            if (tipoSelecionado == 1 && cpfStr.empty())
-                            {
-                                strcpy(msgRetorno, "Erro: Informe o CPF do Administrador.");
-                                sucesso = false;
-                            }
-                            else
-                            {
-                                if (cadastrarNovoUsuario(novoUser, novaSenha, tipoStr, exibicaoStr, nichoStr, cpfStr))
-                                {
-                                    strcpy(msgRetorno, "Sucesso! Usuario cadastrado.");
-                                    sucesso = true;
-                                    memset(novoUser, 0, sizeof(novoUser));
-                                    memset(novaSenha, 0, sizeof(novaSenha));
-                                    memset(nomeCompleto, 0, sizeof(nomeCompleto));
-                                    memset(cpfAdmin, 0, sizeof(cpfAdmin));
-                                }
-                                else
-                                {
-                                    strcpy(msgRetorno, "Erro: Usuario ou CPF ja cadastrados!");
-                                    sucesso = false;
-                                }
-                            }
-                        }
-                        else
-                        {
-                            strcpy(msgRetorno, "Preencha os campos obrigatorios!");
-                            sucesso = false;
-                        }
-                    }
-
-                    ImGui::SameLine();
-
-                    if (ImGui::Button("Fechar", ImVec2(100, 30)))
-                    {
-                        abrir_modal_usuario = false;
-                        memset(msgRetorno, 0, sizeof(msgRetorno));
-                    }
-
-                    if (strlen(msgRetorno) > 0)
-                    {
-                        ImGui::Spacing();
-                        if (sucesso)
-                            ImGui::TextColored(ImVec4(0.0f, 1.0f, 0.0f, 1.0f), "%s", msgRetorno);
-                        else
-                            ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "%s", msgRetorno);
-                    }
-                }
-                ImGui::End();
-            }
-        }
-
-        // --- JANELA DE GERENCIAMENTO ---
-        if (showManagerWindow)
-        {
-            RenderizarJanelaGerenciamento(&showManagerWindow);
+            ImGui::Dummy(ImVec2(0.0f, 10.0f)); // Margem final para rolagem confortável no celular
+            ImGui::End();                      // Fecha a janela do Painel Principal
         }
 
         // --- JANELAS DOS MÓDULOS DE CRM ---
@@ -390,55 +275,6 @@ int main()
         if (showProdutosWindow)
         {
             RenderizarJanelaProdutos(&showProdutosWindow, usuarioLogadoId, tipoNegocioAtual);
-        }
-
-        // --- JANELA DE CONFIGURAÇÕES AVANÇADAS ---
-        if (showAdvancedWindow)
-        {
-            RenderizarJanelaAvancada(&showAdvancedWindow);
-        }
-
-        // --- JANELA DO GERENCIADOR FINANCEIRO ---
-        if (showFinanceiroWindow)
-        {
-            ImGui::SetNextWindowSize(ImVec2(500, 400), ImGuiCond_FirstUseEver);
-            if (ImGui::Begin("Gerenciador Financeiro", &showFinanceiroWindow, ImGuiWindowFlags_NoCollapse))
-            {
-                ImGui::Text("Resumo Financeiro do Sistema");
-                ImGui::Separator();
-                ImGui::Spacing();
-
-                ImGui::Text("Total Bruto: R$ %.2f", gerenciadorFinanceiro.CalcularTotalBruto());
-                ImGui::Text("Total Despesas: R$ %.2f", gerenciadorFinanceiro.CalcularTotalDespesas());
-                ImGui::Text("Lucro Liquido: R$ %.2f", gerenciadorFinanceiro.CalcularLucroLiquido());
-
-                ImGui::Spacing();
-                ImGui::Separator();
-                ImGui::Spacing();
-
-                if (ImGui::CollapsingHeader("Historico de Faturamento"))
-                {
-                    for (const auto &item : gerenciadorFinanceiro.ObterHistorico())
-                    {
-                        ImGui::BulletText("Cliente: %s | Servico: %s | R$ %.2f", item.cliente.c_str(), item.servico.c_str(), item.valor);
-                    }
-                }
-
-                if (ImGui::CollapsingHeader("Lista de Despesas"))
-                {
-                    for (const auto &despesa : gerenciadorFinanceiro.ObterDespesas())
-                    {
-                        ImGui::BulletText("Tipo: %s | R$ %.2f", despesa.tipo.c_str(), despesa.valor);
-                    }
-                }
-
-                ImGui::Spacing();
-                if (ImGui::Button("Fechar Janela", ImVec2(120, 30)))
-                {
-                    showFinanceiroWindow = false;
-                }
-            }
-            ImGui::End();
         }
 
         // --- MODAL GLOBAL DO PIX ---
@@ -462,6 +298,6 @@ int main()
     ImGui::DestroyContext();
     glfwDestroyWindow(window);
     glfwTerminate();
-
+    fecharBanco(); // Fecha o banco de dados SQLite antes de sair
     return 0;
 }
