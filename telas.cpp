@@ -316,72 +316,119 @@ void RenderizarModalConfigPix(sqlite3 *db)
         ImGui::OpenPopup("Configurar Pagamento Pix##ModalPix");
     }
 
-    if (ImGui::BeginPopupModal("Configurar Pagamento Pix##ModalPix", &ctx.modalConfigPix, ImGuiWindowFlags_AlwaysAutoResize))
+    ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+    bool isMobile = (displaySize.x < 600.0f);
+
+    float modalW = isMobile ? (displaySize.x * 0.94f) : 480.0f;
+    ImGui::SetNextWindowSize(ImVec2(modalW, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(isMobile ? 14.0f : 18.0f, 14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+
+    if (ImGui::BeginPopupModal("Configurar Pagamento Pix##ModalPix", &ctx.modalConfigPix, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        ImGui::Text("Cadastre a Chave Pix Principal do Estabelecimento:");
+        float availW = ImGui::GetContentRegionAvail().x;
+        float btnH = isMobile ? 38.0f : 32.0f;
+        float spacing = ImGui::GetStyle().ItemSpacing.x;
+
+        ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "🔑 Chave Pix & QR Code do Estabelecimento");
+        ImGui::TextDisabled("Usado automaticamente no fechamento de comandas.");
+        ImGui::Spacing();
+
+        // =====================================================================
+        // CARD 1: DADOS DA CHAVE PIX
+        // =====================================================================
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.13f, 0.15f, 0.18f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+        ImGui::BeginChild("CardDadosChavePix", ImVec2(availW, 132.0f), true, ImGuiWindowFlags_NoScrollbar);
+        {
+            ImGui::Text("Chave Pix (CPF, CNPJ, E-mail, Celular ou Aleatória):");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputTextWithHint("##chavePixInput", "Digite sua chave Pix...", ctx.chavePixMain, sizeof(ctx.chavePixMain));
+
+            ImGui::Spacing();
+            ImGui::Text("Nome do Titular ou Estabelecimento:");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputTextWithHint("##titularPixInput", "Ex: Barbearia Estilo", ctx.nomeTitularPix, sizeof(ctx.nomeTitularPix));
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+
+        ImGui::Spacing();
+
+        // =====================================================================
+        // CARD 2: IMAGEM DO QR CODE
+        // =====================================================================
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.13f, 0.15f, 0.18f, 1.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+        ImGui::BeginChild("CardQrCodeConfig", ImVec2(availW, 134.0f), true, ImGuiWindowFlags_NoScrollbar);
+        {
+            ImGui::Text("🖼️ Imagem do QR Code (Opcional):");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputTextWithHint("##caminhoQrCode", "Caminho da imagem PNG/JPG...", ctx.caminhoQrCode, sizeof(ctx.caminhoQrCode));
+
+            ImGui::Spacing();
+            float halfW = (ImGui::GetContentRegionAvail().x - spacing) * 0.5f;
+
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.72f, 1.0f));
+            if (ImGui::Button("📂 Buscar Imagem", ImVec2(halfW, 32.0f)))
+            {
+                SelecionarImagemQrCode(ctx.caminhoQrCode, sizeof(ctx.caminhoQrCode));
+            }
+            ImGui::PopStyleColor();
+
+            ImGui::SameLine();
+            if (ImGui::Button("🗑️ Limpar", ImVec2(halfW, 32.0f)))
+            {
+                ctx.caminhoQrCode[0] = '\0';
+            }
+
+            if (strlen(ctx.caminhoQrCode) > 0)
+                ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.45f, 1.0f), "✓ Imagem vinculada");
+            else
+                ImGui::TextDisabled("Nenhuma imagem selecionada.");
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+
+        ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
-        // Campos de Texto principais
-        ImGui::InputText("Chave Pix (CPF/CNPJ/Email/Tel)", ctx.chavePixMain, sizeof(ctx.chavePixMain));
-        ImGui::InputText("Nome do Titular/Empresa", ctx.nomeTitularPix, sizeof(ctx.nomeTitularPix));
+        // =====================================================================
+        // RODAPÉ: SALVAR (65%) E CANCELAR (35%)
+        // =====================================================================
+        float wSalvar = (availW - spacing) * 0.65f;
+        float wCancelar = (availW - spacing) * 0.35f;
 
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Text("Imagem do QR Code da Barbearia:");
-        ImGui::Spacing();
-
-        // Campo editável do caminho (sem a flag ReadOnly para permitir colar ou apagar manualmente)
-        ImGui::InputText("##caminhoQrCode", ctx.caminhoQrCode, sizeof(ctx.caminhoQrCode));
-
-        ImGui::SameLine();
-        if (ImGui::Button("Buscar..."))
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.62f, 0.28f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.72f, 0.34f, 1.0f));
+        if (ImGui::Button("✅ Salvar Pix", ImVec2(wSalvar, btnH)))
         {
-            SelecionarImagemQrCode(ctx.caminhoQrCode, sizeof(ctx.caminhoQrCode));
-        }
-
-        ImGui::SameLine();
-        // Botão para limpar/apagar o caminho da imagem facilmente
-        if (ImGui::Button("Apagar"))
-        {
-            ctx.caminhoQrCode[0] = '\0';
-        }
-
-        // Exibe o caminho atual selecionado ou aviso
-        if (strlen(ctx.caminhoQrCode) > 0)
-        {
-            ImGui::TextColored(ImVec4(0.4f, 0.8f, 0.4f, 1.0f), "Arquivo selecionado: %s", ctx.caminhoQrCode);
-        }
-        else
-        {
-            ImGui::TextDisabled("Nenhuma imagem selecionada.");
-        }
-
-        ImGui::Spacing();
-        ImGui::TextDisabled("Nota: Todos os pagamentos via QR Code das cadeiras\nserão direcionados para esta chave e imagem.");
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-
-        if (ImGui::Button("Salvar Configurações", ImVec2(160, 30)))
-        {
-            // 1. Grava no banco de dados SQLite
             salvarConfiguracaoPix(db, ctx.usuarioLogadoId, ctx.chavePixMain, ctx.nomeTitularPix, ctx.caminhoQrCode);
 
-            // 2. Recarrega na memóriaRAM para garantir sincronia
             carregarConfiguracaoPix(db, ctx.usuarioLogadoId,
                                     ctx.chavePixMain, sizeof(ctx.chavePixMain),
                                     ctx.nomeTitularPix, sizeof(ctx.nomeTitularPix),
                                     ctx.caminhoQrCode, sizeof(ctx.caminhoQrCode));
 
+            // Força recarregamento da textura caso o usuário tenha trocado a imagem
+            g_TextureQrCode = 0;
+            g_CaminhoAtualCarregado.clear();
+
             ctx.modalConfigPix = false;
             ImGui::CloseCurrentPopup();
         }
+        ImGui::PopStyleColor(2);
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancelar", ImVec2(100, 30)))
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.28f, 0.28f, 0.32f, 1.0f));
+        if (ImGui::Button("Cancelar", ImVec2(wCancelar, btnH)))
         {
-            // Descarta alterações não salvas
             carregarConfiguracaoPix(db, ctx.usuarioLogadoId,
                                     ctx.chavePixMain, sizeof(ctx.chavePixMain),
                                     ctx.nomeTitularPix, sizeof(ctx.nomeTitularPix),
@@ -390,9 +437,12 @@ void RenderizarModalConfigPix(sqlite3 *db)
             ctx.modalConfigPix = false;
             ImGui::CloseCurrentPopup();
         }
+        ImGui::PopStyleColor();
 
         ImGui::EndPopup();
     }
+
+    ImGui::PopStyleVar(2);
 }
 
 void RenderizarModalReceberPix()
@@ -400,78 +450,99 @@ void RenderizarModalReceberPix()
     if (!ctx.modalReceberPix)
         return;
 
-    // 1. Centraliza e fixa o tamanho
-    ImGui::SetNextWindowSize(ImVec2(440, 520), ImGuiCond_Appearing);
-    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f - 220.0f,
-                                   ImGui::GetIO().DisplaySize.y * 0.5f - 260.0f),
-                            ImGuiCond_Appearing);
+    ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+    bool isMobile = (displaySize.x < 600.0f);
 
-    // 2. Desenha uma camada escura no fundo de toda a tela (Overlay Modal manual)
+    float modalW = isMobile ? (displaySize.x * 0.94f) : 440.0f;
+    ImGui::SetNextWindowSize(ImVec2(modalW, 0.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+
+    // Camada escura no fundo
     ImDrawList *draw_list = ImGui::GetBackgroundDrawList();
-    draw_list->AddRectFilled(ImVec2(0, 0), ImGui::GetIO().DisplaySize, IM_COL32(0, 0, 0, 150));
+    draw_list->AddRectFilled(ImVec2(0, 0), displaySize, IM_COL32(0, 0, 0, 175));
 
-    // 3. Renderiza a janela sem a flag _NoDocking (usando apenas NoCollapse)
-    if (ImGui::Begin("Cobrança e Dados Pix##ModalReceberPix", &ctx.modalReceberPix, ImGuiWindowFlags_NoCollapse))
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(isMobile ? 14.0f : 18.0f, 14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+
+    static double tempoCopiado = -10.0;
+
+    if (ImGui::Begin("Receber via Pix##ModalReceberPix", &ctx.modalReceberPix, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        // Garante que a janela fique em destaque sobre o fundo
         ImGui::SetWindowFocus();
+        float availW = ImGui::GetContentRegionAvail().x;
+        float btnH = isMobile ? 38.0f : 34.0f;
+        float spacing = ImGui::GetStyle().ItemSpacing.x;
 
-        ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.2f, 1.0f), "DADOS PARA PAGAMENTO VIA PIX");
+        ImGui::TextColored(ImVec4(0.25f, 0.90f, 0.45f, 1.0f), "📱 PAGAMENTO VIA PIX");
         ImGui::Separator();
         ImGui::Spacing();
 
         if (strlen(ctx.chavePixMain) > 0)
         {
-            ImGui::Text("Chave Pix Cadastrada:");
-            ImGui::InputText("##chaveExibicao", ctx.chavePixMain, sizeof(ctx.chavePixMain), ImGuiInputTextFlags_ReadOnly);
+            // Card com a Chave e Ações Rápidas
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.13f, 0.15f, 0.18f, 1.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+            float cardChaveH = (strlen(ctx.nomeTitularPix) > 0) ? 128.0f : 108.0f;
 
-            if (strlen(ctx.nomeTitularPix) > 0)
+            ImGui::BeginChild("CardChaveReceber", ImVec2(availW, cardChaveH), true, ImGuiWindowFlags_NoScrollbar);
             {
-                ImGui::TextDisabled("Titular: %s", ctx.nomeTitularPix);
-            }
-
-            ImGui::Spacing();
-
-            // Botão 1: Copiar Chave
-            if (ImGui::Button("📋 Copiar Chave Pix", ImVec2(180, 30)))
-            {
-                ImGui::SetClipboardText(ctx.chavePixMain);
-            }
-
-            ImGui::SameLine();
-
-            // Botão 2: Enviar no WhatsApp (Adaptado ao nome e nicho do estabelecimento)
-            if (ImGui::Button("💬 Enviar no WhatsApp", ImVec2(180, 30)))
-            {
-                std::string iconeNicho = (ctx.tema.tipoNegocio.find("Barbearia") != std::string::npos) ? "💈" : "✨";
-                std::string nomeCabecalho = (strlen(ctx.nomeTitularPix) > 0)
-                                                ? std::string(ctx.nomeTitularPix)
-                                                : ctx.tema.nomeEstabelecimento;
-
-                std::string textoMensagem = iconeNicho + " *" + nomeCabecalho + "* " + iconeNicho + "\n";
-                textoMensagem += "___________________________________\n\n";
-                textoMensagem += "Olá! Seguem os dados oficiais para pagamento via *Pix*:\n\n";
-                textoMensagem += "🔑 *Chave Pix:* " + std::string(ctx.chavePixMain) + "\n";
+                ImGui::TextDisabled("Chave Pix:");
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::InputText("##chaveExibicao", ctx.chavePixMain, sizeof(ctx.chavePixMain), ImGuiInputTextFlags_ReadOnly);
 
                 if (strlen(ctx.nomeTitularPix) > 0)
                 {
-                    textoMensagem += "👤 *Favorecido:* " + std::string(ctx.nomeTitularPix) + "\n";
+                    ImGui::TextColored(ImVec4(0.75f, 0.85f, 0.95f, 1.0f), "👤 %s", ctx.nomeTitularPix);
                 }
 
-                textoMensagem += "\n📌 *Instruções:*\n";
-                textoMensagem += "1. Copie a chave acima e utilize a opção *Pix Copia e Cola* no seu banco.\n";
-                textoMensagem += "\n___________________________________\n";
-                textoMensagem += "Agradecemos a preferência! ✨";
+                ImGui::Spacing();
 
-                std::string textoEncoded = URLEncode(textoMensagem);
-                std::string url = "https://api.whatsapp.com/send?text=" + textoEncoded;
+                float halfBtnW = (ImGui::GetContentRegionAvail().x - spacing) * 0.5f;
+                bool recemCopiado = (ImGui::GetTime() - tempoCopiado) < 2.0;
 
-                ShellExecuteA(NULL, "open", url.c_str(), NULL, NULL, SW_SHOWNORMAL);
+                ImGui::PushStyleColor(ImGuiCol_Button, recemCopiado ? ImVec4(0.15f, 0.65f, 0.30f, 1.0f) : ImVec4(0.20f, 0.48f, 0.75f, 1.0f));
+                if (ImGui::Button(recemCopiado ? "✓ Copiada!" : "📋 Copiar Chave", ImVec2(halfBtnW, 34.0f)))
+                {
+                    ImGui::SetClipboardText(ctx.chavePixMain);
+                    tempoCopiado = ImGui::GetTime();
+                }
+                ImGui::PopStyleColor();
+
+                ImGui::SameLine();
+
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.56f, 0.32f, 1.0f));
+                if (ImGui::Button("💬 WhatsApp", ImVec2(halfBtnW, 34.0f)))
+                {
+                    std::string iconeNicho = (ctx.tema.tipoNegocio.find("Barbearia") != std::string::npos) ? "💈" : "✨";
+                    std::string nomeCabecalho = (strlen(ctx.nomeTitularPix) > 0)
+                                                    ? std::string(ctx.nomeTitularPix)
+                                                    : ctx.tema.nomeEstabelecimento;
+
+                    std::string textoMensagem = iconeNicho + " *" + nomeCabecalho + "* " + iconeNicho + "\n";
+                    textoMensagem += "___________________________________\n\n";
+                    textoMensagem += "Olá! Seguem os dados oficiais para pagamento via *Pix*:\n\n";
+                    textoMensagem += "🔑 *Chave Pix:* " + std::string(ctx.chavePixMain) + "\n";
+
+                    if (strlen(ctx.nomeTitularPix) > 0)
+                    {
+                        textoMensagem += "👤 *Favorecido:* " + std::string(ctx.nomeTitularPix) + "\n";
+                    }
+
+                    textoMensagem += "\n📌 *Instruções:*\n";
+                    textoMensagem += "1. Copie a chave acima e utilize a opção *Pix Copia e Cola* no seu banco.\n";
+                    textoMensagem += "\n___________________________________\n";
+                    textoMensagem += "Agradecemos a preferência! ✨";
+
+                    std::string textoEncoded = URLEncode(textoMensagem);
+                    std::string url = "https://api.whatsapp.com/send?text=" + textoEncoded;
+
+                    ShellExecuteA(NULL, "open", url.c_str(), NULL, NULL, SW_SHOWNORMAL);
+                }
+                ImGui::PopStyleColor();
             }
-
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
 
             // --- ÁREA DO QR CODE ---
             if (strlen(ctx.caminhoQrCode) > 0)
@@ -483,43 +554,58 @@ void RenderizarModalReceberPix()
                     g_CaminhoAtualCarregado = ctx.caminhoQrCode;
                 }
 
+                ImGui::Spacing();
                 if (g_TextureQrCode != 0)
                 {
-                    ImGui::TextColored(ImVec4(0.3f, 0.7f, 0.9f, 1.0f), "%s", ctx.tema.termoQrCode.c_str());
-                    ImGui::Spacing();
+                    float qrSize = isMobile ? (std::min)(190.0f, availW * 0.65f) : 200.0f;
 
-                    ImGui::SetCursorPosX((ImGui::GetWindowSize().x - 200.0f) * 0.5f);
-                    ImGui::Image((void *)(intptr_t)g_TextureQrCode, ImVec2(200.0f, 200.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.11f, 0.13f, 0.16f, 1.0f));
+                    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+                    ImGui::BeginChild("CardQrExibicao", ImVec2(availW, qrSize + 48.0f), true, ImGuiWindowFlags_NoScrollbar);
+                    {
+                        float innerW = ImGui::GetContentRegionAvail().x;
+                        ImGui::SetCursorPosX((innerW - qrSize) * 0.5f);
+                        ImGui::Image((void *)(intptr_t)g_TextureQrCode, ImVec2(qrSize, qrSize));
 
-                    ImGui::Spacing();
-                    ImGui::TextDisabled("Apresente a tela ao cliente no balcão para leitura.");
+                        const char *dica = "Aponte a câmera do banco para pagar";
+                        float dicaW = ImGui::CalcTextSize(dica).x;
+                        if (dicaW < innerW)
+                            ImGui::SetCursorPosX((innerW - dicaW) * 0.5f);
+                        ImGui::TextDisabled("%s", dica);
+                    }
+                    ImGui::EndChild();
+                    ImGui::PopStyleVar();
+                    ImGui::PopStyleColor();
                 }
                 else
                 {
-                    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.0f, 1.0f), "Aviso: Imagem do QR Code não pôde ser carregada.");
+                    ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.2f, 1.0f), "⚠️ Não foi possível carregar a imagem do QR Code.");
                 }
-            }
-            else
-            {
-                ImGui::TextDisabled("Nenhum arquivo de QR Code selecionado.");
             }
         }
         else
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "Atenção: Nenhuma Chave Pix cadastrada!");
-            ImGui::Text("Cadastre uma chave no botão 'Configurar Pix'.");
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.22f, 0.12f, 0.12f, 1.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+            ImGui::BeginChild("CardSemPix", ImVec2(availW, 68.0f), true, ImGuiWindowFlags_NoScrollbar);
+            ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "⚠️ Nenhuma Chave Pix cadastrada!");
+            ImGui::TextDisabled("Configure sua chave no botão 'Configurar Pix'.");
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
         }
 
         ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-
-        if (ImGui::Button("Fechar", ImVec2(120, 30)))
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.27f, 0.32f, 1.0f));
+        if (ImGui::Button("Fechar", ImVec2(-FLT_MIN, btnH)))
         {
             ctx.modalReceberPix = false;
         }
+        ImGui::PopStyleColor();
     }
     ImGui::End();
+
+    ImGui::PopStyleVar(2);
 }
 
 bool SelecionarImagemQrCode(char *outCaminho, size_t maxTam)
