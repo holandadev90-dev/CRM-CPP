@@ -300,6 +300,15 @@ void inicializarBanco()
         executarSQLSeguro(db, "ALTER TABLE faturamento_historico ADD COLUMN tipo TEXT DEFAULT 'Servico';", "Migracao tipo faturamento");
         executarSQLSeguro(db, "UPDATE faturamento_historico SET tipo = 'Produto' WHERE LOWER(servico) LIKE '%[produto]%' OR LOWER(servico) LIKE '%estoque%';", "Classifica produtos antigos");
     }
+    // Garante colunas de controle de assinatura na tabela usuarios
+    if (!colunaExiste(db, "usuarios", "status_conta"))
+    {
+        executarSQLSeguro(db, "ALTER TABLE usuarios ADD COLUMN status_conta TEXT DEFAULT 'ATIVO';", "add_status_conta");
+    }
+    if (!colunaExiste(db, "usuarios", "motivo_bloqueio"))
+    {
+        executarSQLSeguro(db, "ALTER TABLE usuarios ADD COLUMN motivo_bloqueio TEXT DEFAULT '';", "add_motivo_bloqueio");
+    }
 
     // 4. ÍNDICES DE PERFORMANCE (Executados após garantir todas as colunas)
     const std::string sqlIndices =
@@ -735,13 +744,34 @@ std::vector<DadosClienteCRM> obterListaClientes()
     if (!db)
         return lista;
 
+    // Garante que as colunas existam no crm.db antes de consultar
+    if (!colunaExiste(db, "usuarios", "data_cadastro"))
+    {
+        executarSQLSeguro(db, "ALTER TABLE usuarios ADD COLUMN data_cadastro TEXT DEFAULT '';", "add_data_cadastro");
+        executarSQLSeguro(db, "UPDATE usuarios SET data_cadastro = strftime('%d/%m/%Y', 'now', 'localtime') WHERE data_cadastro IS NULL OR data_cadastro = '';", "fill_data_cadastro");
+    }
+    if (!colunaExiste(db, "usuarios", "data_vencimento"))
+    {
+        executarSQLSeguro(db, "ALTER TABLE usuarios ADD COLUMN data_vencimento TEXT DEFAULT '';", "add_data_vencimento");
+    }
+    if (!colunaExiste(db, "usuarios", "status_conta"))
+    {
+        executarSQLSeguro(db, "ALTER TABLE usuarios ADD COLUMN status_conta TEXT DEFAULT 'ATIVO';", "add_status_conta");
+    }
+    if (!colunaExiste(db, "usuarios", "motivo_bloqueio"))
+    {
+        executarSQLSeguro(db, "ALTER TABLE usuarios ADD COLUMN motivo_bloqueio TEXT DEFAULT '';", "add_motivo_bloqueio");
+    }
+
     sqlite3_stmt *stmt = nullptr;
     const char *sql =
         "SELECT id, username, tipo, "
         "       COALESCE(NULLIF(TRIM(nome_exibicao), ''), username), "
         "       COALESCE(NULLIF(TRIM(tipo_negocio), ''), 'Geral'), "
         "       COALESCE(NULLIF(TRIM(nome_posto), ''), 'Cadeira'), "
-        "       COALESCE(NULLIF(TRIM(nome_profissional), ''), 'Barbeiro') "
+        "       COALESCE(NULLIF(TRIM(nome_profissional), ''), 'Barbeiro'), "
+        "       COALESCE(NULLIF(TRIM(data_cadastro), ''), '--/--/----'), "
+        "       COALESCE(TRIM(data_vencimento), '') "
         "FROM usuarios "
         "WHERE tipo = 'CLIENTE' "
         "ORDER BY nome_exibicao ASC, id ASC;";
@@ -759,6 +789,8 @@ std::vector<DadosClienteCRM> obterListaClientes()
             const char *nicho = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 4));
             const char *posto = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 5));
             const char *prof = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 6));
+            const char *dtCad = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 7));
+            const char *dtVenc = reinterpret_cast<const char *>(sqlite3_column_text(stmt, 8));
 
             cliente.username = user ? user : "";
             cliente.tipo = tp ? tp : "CLIENTE";
@@ -766,6 +798,8 @@ std::vector<DadosClienteCRM> obterListaClientes()
             cliente.tipoNegocio = nicho ? nicho : "Geral";
             cliente.nomePosto = posto ? posto : "Cadeira";
             cliente.nomeProfissional = prof ? prof : "Barbeiro";
+            cliente.dataCadastro = dtCad ? dtCad : "--/--/----";
+            cliente.dataVencimento = dtVenc ? dtVenc : "";
 
             lista.push_back(cliente);
         }
@@ -797,6 +831,112 @@ std::string obterTipoNegocioPorUsername(const std::string &username)
         sqlite3_finalize(stmt);
     }
     return tipoNegocio;
+}
+
+int verificarVencimentoConta(int usuarioId, std::string &statusAtualizado, std::string &motivoAtualizado)
+{
+    statusAtualizado = obterStatusContaUsuario(usuarioId, &motivoAtualizado);
+    if (!db || usuarioId <= 0 || statusAtualizado != "ATIVO")
+        return 9999;
+
+    const char *sql = "SELECT COALESCE(TRIM(data_vencimento), '') FROM usuarios WHERE id = ?;";
+    sqlite3_stmt *stmt = nullptr;
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+        return 9999;
+
+    sqlite3_bind_int(stmt, 1, usuarioId);
+    std::string dtStr = "";
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+    {
+        const unsigned char *txt = sqlite3_column_text(stmt, 0);
+        if (txt)
+            dtStr = reinterpret_cast<const char *>(txt);
+    }
+    sqlite3_finalize(stmt);
+
+    int dia = 0, mes = 0, ano = 0;
+    if (sscanf(dtStr.c_str(), "%d/%d/%d", &dia, &mes, &ano) != 3 || dia <= 0 || mes <= 0 || ano < 2020)
+        return 9999; // Sem data configurada = acesso livre
+
+    // Converte vencimento e data atual (meia-noite) para calcular diferenca em dias
+    std::tm tmVenc = {};
+    tmVenc.tm_mday = dia;
+    tmVenc.tm_mon = mes - 1;
+    tmVenc.tm_year = ano - 1900;
+    std::time_t tVenc = std::mktime(&tmVenc);
+
+    std::time_t agora = std::time(nullptr);
+    std::tm tmHoje = *std::localtime(&agora);
+    tmHoje.tm_hour = 0;
+    tmHoje.tm_min = 0;
+    tmHoje.tm_sec = 0;
+    std::time_t tHoje = std::mktime(&tmHoje);
+
+    int diasRestantes = static_cast<int>((tVenc - tHoje) / 86400);
+
+    // Se passou da data de vencimento, pausa automaticamente no banco
+    if (diasRestantes < 0)
+    {
+        statusAtualizado = "PAUSADO";
+        motivoAtualizado = "Sua assinatura venceu em " + dtStr + ". Entre em contato para renovar e liberar o acesso.";
+        alterarStatusContaUsuario(usuarioId, "PAUSADO", motivoAtualizado, dtStr);
+    }
+
+    return diasRestantes;
+}
+
+bool alterarStatusContaUsuario(int usuarioId, const std::string &novoStatus, const std::string &motivo, const std::string &dataVencimento)
+{
+    if (!db || usuarioId <= 0)
+        return false;
+
+    const char *sql = "UPDATE usuarios SET status_conta = ?, motivo_bloqueio = ?, data_vencimento = ? WHERE id = ?;";
+    sqlite3_stmt *stmt = nullptr;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+    {
+        return false;
+    }
+
+    sqlite3_bind_text(stmt, 1, novoStatus.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 2, motivo.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 3, dataVencimento.c_str(), -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 4, usuarioId);
+
+    bool sucesso = (sqlite3_step(stmt) == SQLITE_DONE);
+    sqlite3_finalize(stmt);
+    return sucesso;
+}
+std::string obterStatusContaUsuario(int usuarioId, std::string *motivoOut)
+{
+    if (motivoOut)
+        *motivoOut = "";
+    if (!db || usuarioId <= 0)
+        return "ATIVO";
+
+    const char *sql = "SELECT COALESCE(status_conta, 'ATIVO'), COALESCE(motivo_bloqueio, '') FROM usuarios WHERE id = ?;";
+    sqlite3_stmt *stmt = nullptr;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK)
+    {
+        return "ATIVO";
+    }
+
+    sqlite3_bind_int(stmt, 1, usuarioId);
+
+    std::string status = "ATIVO";
+    if (sqlite3_step(stmt) == SQLITE_ROW)
+    {
+        const unsigned char *txtStatus = sqlite3_column_text(stmt, 0);
+        const unsigned char *txtMotivo = sqlite3_column_text(stmt, 1);
+        if (txtStatus)
+            status = reinterpret_cast<const char *>(txtStatus);
+        if (motivoOut && txtMotivo)
+            *motivoOut = reinterpret_cast<const char *>(txtMotivo);
+    }
+
+    sqlite3_finalize(stmt);
+    return status;
 }
 
 void salvarTemaUsuario(int usuarioId, int temaId)

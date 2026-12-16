@@ -1,10 +1,6 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
-
-// Define o STB Image com guardas corretas
-#ifndef STB_IMAGE_IMPLEMENTATION
 #define STB_IMAGE_IMPLEMENTATION
-#endif
 
 #include "crm_produtos.h"
 #include "telas.h"
@@ -12,6 +8,10 @@
 #include "imgui.h"
 #include "banco.h"
 #include "cliente.h"
+#include "stb_image.h"
+
+#include <queue>
+#include <utility>
 #include <ctime>
 #include <map>
 #include <iomanip>
@@ -27,9 +27,6 @@
 #include <commdlg.h>
 #include <cstring>
 #include <shellapi.h>
-
-// Mantenha apenas UMA inclusão do stb_image (use o caminho correto do seu projeto)
-#include "include/stb_image.h"
 
 struct DefinicaoTemaNicho
 {
@@ -126,6 +123,95 @@ void FecharTodasAsJanelasExclusivas()
 // 3. FUNÇÃO PRINCIPAL DE RENDERIZAÇÃO
 // ==========================================
 
+TexturaLogin CarregarTexturaPainelLogin(const char *caminhoArquivo)
+{
+    TexturaLogin tex;
+    int canais = 0;
+    unsigned char *dados = stbi_load(caminhoArquivo, &tex.largura, &tex.altura, &canais, 4);
+    if (!dados)
+    {
+        return tex;
+    }
+
+    int w = tex.largura;
+    int h = tex.altura;
+    std::vector<bool> visitado(w * h, false);
+    std::queue<std::pair<int, int>> fila;
+
+    auto ehFundoClaro = [&](int x, int y)
+    {
+        int idx = (y * w + x) * 4;
+        return dados[idx + 0] > 235 && dados[idx + 1] > 235 && dados[idx + 2] > 235;
+    };
+
+    // Inicia a remoção apenas pelas bordas externas da imagem (nunca entra nas letras internas!)
+    for (int x = 0; x < w; ++x)
+    {
+        if (ehFundoClaro(x, 0))
+        {
+            fila.push({x, 0});
+            visitado[x] = true;
+        }
+        if (ehFundoClaro(x, h - 1))
+        {
+            fila.push({x, h - 1});
+            visitado[(h - 1) * w + x] = true;
+        }
+    }
+    for (int y = 0; y < h; ++y)
+    {
+        if (ehFundoClaro(0, y))
+        {
+            fila.push({0, y});
+            visitado[y * w] = true;
+        }
+        if (ehFundoClaro(w - 1, y))
+        {
+            fila.push({w - 1, y});
+            visitado[y * w + (w - 1)] = true;
+        }
+    }
+
+    const int dx[4] = {1, -1, 0, 0};
+    const int dy[4] = {0, 0, 1, -1};
+
+    while (!fila.empty())
+    {
+        auto [cx, cy] = fila.front();
+        fila.pop();
+
+        // Torna o pixel externo transparente
+        dados[(cy * w + cx) * 4 + 3] = 0;
+
+        for (int i = 0; i < 4; ++i)
+        {
+            int nx = cx + dx[i];
+            int ny = cy + dy[i];
+            if (nx >= 0 && nx < w && ny >= 0 && ny < h)
+            {
+                int nIdx = ny * w + nx;
+                if (!visitado[nIdx] && ehFundoClaro(nx, ny))
+                {
+                    visitado[nIdx] = true;
+                    fila.push({nx, ny});
+                }
+            }
+        }
+    }
+
+    glGenTextures(1, &tex.id);
+    glBindTexture(GL_TEXTURE_2D, tex.id);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, dados);
+    stbi_image_free(dados);
+
+    return tex;
+}
+
 void RenderizarTelaLogin(
     char *loginUsuario, size_t tamUsuario,
     char *loginSenha, size_t tamSenha,
@@ -136,127 +222,144 @@ void RenderizarTelaLogin(
     std::string &tipoNegocioAtual,
     char *mensagemErro)
 {
+    static TexturaLogin texPainel;
+    static bool tentouCarregar = false;
+    if (!tentouCarregar)
+    {
+        texPainel = CarregarTexturaPainelLogin("assets/login/login_painel_zn.png");
+        tentouCarregar = true;
+    }
+
     ImGuiViewport *viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
 
     ImGuiWindowFlags flagsFundo = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
+                                  ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                                  ImGuiWindowFlags_NoScrollbar;
 
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.08f, 0.09f, 0.11f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.04f, 0.06f, 0.08f, 1.00f));
     if (ImGui::Begin("TelaLoginFundo", nullptr, flagsFundo))
     {
-        float larguraCard = 410.0f;
-        float alturaCard = 430.0f;
-
-        ImVec2 posCard(
-            (viewport->WorkSize.x - larguraCard) * 0.5f,
-            (viewport->WorkSize.y - alturaCard) * 0.5f);
-        ImGui::SetCursorPos(posCard);
-
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 10.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(32.0f, 30.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f, 12.0f));
-
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.12f, 0.14f, 0.17f, 0.98f));
-        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.55f, 0.45f, 0.70f));
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.18f, 0.21f, 0.25f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.22f, 0.26f, 0.31f, 1.00f));
-
-        if (ImGui::BeginChild("CardLoginCentral", ImVec2(larguraCard, alturaCard), true, ImGuiWindowFlags_NoScrollbar))
+        float menorDimensao = (viewport->WorkSize.x < viewport->WorkSize.y) ? viewport->WorkSize.x : viewport->WorkSize.y;
+        float tamanhoPainel = 540.0f;
+        if (menorDimensao - 20.0f < tamanhoPainel)
         {
-            float larguraInterna = ImGui::GetContentRegionAvail().x;
-            float paddingX = ImGui::GetStyle().WindowPadding.x;
+            tamanhoPainel = menorDimensao - 20.0f;
+        }
+        if (tamanhoPainel < 300.0f)
+            tamanhoPainel = 300.0f;
 
-            // --- ESPAÇO RESERVADO PARA O NOME DO PROGRAMA ---
-            ImGui::Spacing();
-            ImGui::SetWindowFontScale(1.60f);
-            const char *nomeSistema = "NOME DO SEU CRM"; // <-- Altere aqui quando definir o nome oficial
-            float largTitulo = ImGui::CalcTextSize(nomeSistema).x;
-            ImGui::SetCursorPosX((larguraInterna - largTitulo) * 0.5f + paddingX);
-            ImGui::TextColored(ImVec4(0.25f, 0.80f, 0.60f, 1.0f), "%s", nomeSistema);
-            ImGui::SetWindowFontScale(1.0f);
+        ImVec2 posPainel(
+            (viewport->WorkSize.x - tamanhoPainel) * 0.5f,
+            (viewport->WorkSize.y - tamanhoPainel) * 0.5f);
 
-            const char *subtitulo = "Faça seu login para continuar";
-            float largSub = ImGui::CalcTextSize(subtitulo).x;
-            ImGui::SetCursorPosX((larguraInterna - largSub) * 0.5f + paddingX);
-            ImGui::TextDisabled("%s", subtitulo);
+        ImDrawList *drawList = ImGui::GetWindowDrawList();
+        ImVec2 winPos = ImGui::GetWindowPos();
+        ImVec2 pMin(winPos.x + posPainel.x, winPos.y + posPainel.y);
+        ImVec2 pMax(pMin.x + tamanhoPainel, pMin.y + tamanhoPainel);
 
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
+        if (texPainel.id != 0)
+        {
+            drawList->AddImage((ImTextureID)(intptr_t)texPainel.id, pMin, pMax);
+        }
+        else
+        {
+            drawList->AddRectFilled(pMin, pMax, IM_COL32(15, 24, 30, 255), 16.0f);
+            drawList->AddRect(pMin, pMax, IM_COL32(0, 230, 180, 255), 16.0f, 0, 2.0f);
+        }
 
-            // --- CAMPOS DE PREENCHIMENTO ---
-            bool apertouEnter = false;
+        // --- COORDENADAS DOS INPUTS (COBRINDO O PLACEHOLDER ESTÁTICO DA IMAGEM) ---
+        float inputX = posPainel.x + tamanhoPainel * 0.240f;
+        float inputLargura = tamanhoPainel * (0.812f - 0.240f);
+        float inputAltura = tamanhoPainel * 0.044f;
 
-            ImGui::Text("Usuário");
-            ImGui::SetNextItemWidth(-1.0f);
-            if (ImGui::InputTextWithHint("##login_user", "Digite seu usuário", loginUsuario, tamUsuario, ImGuiInputTextFlags_EnterReturnsTrue))
+        float userY = posPainel.y + tamanhoPainel * 0.526f;
+        float passY = posPainel.y + tamanhoPainel * 0.654f;
+
+        // Cor exata do interior da caixa da imagem para ocultar o texto estático de fundo
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.14f, 0.19f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.17f, 0.23f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.11f, 0.19f, 0.26f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.96f, 0.99f, 1.00f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.50f, 0.58f, 0.65f, 0.90f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f, (inputAltura - ImGui::GetFontSize()) * 0.5f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+
+        bool apertouEnter = false;
+
+        ImGui::SetCursorPos(ImVec2(inputX, userY));
+        ImGui::SetNextItemWidth(inputLargura);
+        if (ImGui::InputTextWithHint("##login_user", "Digite seu usuário", loginUsuario, tamUsuario, ImGuiInputTextFlags_EnterReturnsTrue))
+        {
+            apertouEnter = true;
+        }
+
+        ImGui::SetCursorPos(ImVec2(inputX, passY));
+        ImGui::SetNextItemWidth(inputLargura);
+        if (ImGui::InputTextWithHint("##login_pass", "Digite sua senha", loginSenha, tamSenha, ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue))
+        {
+            apertouEnter = true;
+        }
+
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor(5);
+
+        // --- BOTÃO ENTRAR ---
+        float btnX = posPainel.x + tamanhoPainel * 0.172f;
+        float btnY = posPainel.y + tamanhoPainel * 0.742f;
+        float btnLargura = tamanhoPainel * (0.828f - 0.172f);
+        float btnAltura = tamanhoPainel * 0.075f;
+
+        ImGui::SetCursorPos(ImVec2(btnX, btnY));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.10f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.0f, 0.0f, 0.0f, 0.18f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.0f);
+
+        bool clicouEntrar = ImGui::Button("##btn_entrar_neon", ImVec2(btnLargura, btnAltura));
+
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(3);
+
+        // --- AUTENTICAÇÃO ---
+        if (clicouEntrar || apertouEnter)
+        {
+            std::string cargoTemp = "";
+            std::string nomeExibicaoTemp = "";
+
+            if (autenticarUsuarioCompleto(loginUsuario, loginSenha, cargoTemp, nomeExibicaoTemp))
             {
-                apertouEnter = true;
+                usuarioLogado = true;
+                cargoAtual = cargoTemp;
+                nomeExibicaoAtual = nomeExibicaoTemp;
+                usuarioLogadoId = obterIdUsuarioPorUsername(loginUsuario);
+                tipoNegocioAtual = obterTipoNegocioPorUsername(loginUsuario);
+
+                CarregarTemaNicho(nomeExibicaoAtual, tipoNegocioAtual);
+                ctx.usuarioLogadoId = usuarioLogadoId;
+
+                std::string nichoDb, postoDb, profDb;
+                obterConfiguracaoNichoUsuario(usuarioLogadoId, nichoDb, postoDb, profDb);
+                ctx.nomePosto = postoDb;
+                ctx.nomeProfissional = profDb;
+
+                strcpy(mensagemErro, "");
             }
-
-            ImGui::Text("Senha");
-            ImGui::SetNextItemWidth(-1.0f);
-            if (ImGui::InputTextWithHint("##login_pass", "Digite sua senha", loginSenha, tamSenha, ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue))
+            else
             {
-                apertouEnter = true;
-            }
-
-            ImGui::Spacing();
-
-            // --- BOTÃO ENTRAR (ACEITA CLIQUE OU TECLA ENTER) ---
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.14f, 0.62f, 0.48f, 1.00f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.72f, 0.56f, 1.00f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.11f, 0.50f, 0.38f, 1.00f));
-
-            if (ImGui::Button("Entrar", ImVec2(-1.0f, 40.0f)) || apertouEnter)
-            {
-                std::string cargoTemp = "";
-                std::string nomeExibicaoTemp = "";
-
-                if (autenticarUsuarioCompleto(loginUsuario, loginSenha, cargoTemp, nomeExibicaoTemp))
-                {
-                    usuarioLogado = true;
-                    cargoAtual = cargoTemp;
-                    nomeExibicaoAtual = nomeExibicaoTemp;
-                    usuarioLogadoId = obterIdUsuarioPorUsername(loginUsuario);
-                    tipoNegocioAtual = obterTipoNegocioPorUsername(loginUsuario);
-
-                    // Preenche automaticamente toda a identidade visual do nicho na sessão global
-                    CarregarTemaNicho(nomeExibicaoAtual, tipoNegocioAtual);
-                    ctx.usuarioLogadoId = usuarioLogadoId;
-
-                    // Sobrescreve com os termos personalizados salvos na conta do usuário (Posto e Profissional)
-                    std::string nichoDb, postoDb, profDb;
-                    obterConfiguracaoNichoUsuario(usuarioLogadoId, nichoDb, postoDb, profDb);
-                    ctx.nomePosto = postoDb;
-                    ctx.nomeProfissional = profDb;
-
-                    strcpy(mensagemErro, "");
-                }
-                else
-                {
-                    strcpy(mensagemErro, "Usuário ou senha incorretos!");
-                }
-            }
-
-            ImGui::PopStyleColor(3);
-
-            // --- MENSAGEM DE ERRO CENTRALIZADA ---
-            if (strlen(mensagemErro) > 0)
-            {
-                ImGui::Spacing();
-                float largErro = ImGui::CalcTextSize(mensagemErro).x;
-                ImGui::SetCursorPosX((larguraInterna - largErro) * 0.5f + paddingX);
-                ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s", mensagemErro);
+                strcpy(mensagemErro, "Usuário ou senha incorretos!");
             }
         }
-        ImGui::EndChild();
 
-        ImGui::PopStyleColor(4);
-        ImGui::PopStyleVar(4);
+        if (strlen(mensagemErro) > 0)
+        {
+            float erroY = posPainel.y + tamanhoPainel * 0.830f;
+            float largErro = ImGui::CalcTextSize(mensagemErro).x;
+            ImGui::SetCursorPos(ImVec2(posPainel.x + (tamanhoPainel - largErro) * 0.5f, erroY));
+            ImGui::TextColored(ImVec4(1.0f, 0.38f, 0.38f, 1.0f), "%s", mensagemErro);
+        }
     }
     ImGui::End();
     ImGui::PopStyleColor();

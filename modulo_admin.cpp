@@ -843,10 +843,179 @@ void RenderizarPainelAdmin(sqlite3 *db, int usuario_id)
             ImGui::EndTabItem();
         }
         // =================================================================
-        // ABA 4: MANUTENÇÃO & EXCLUSÃO
+        // ABA 4: MANUTENÇÃO, ASSINATURA & EXCLUSÃO
         // =================================================================
         if (ImGui::BeginTabItem("Manutencao & Exclusao"))
         {
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "Controle de Assinatura / Bloqueio de Conta");
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            static char buscaStatusCliente[64] = "";
+            static char dataVencimentoInput[32] = "";
+            static char motivoBloqueioInput[160] = "Assinatura vencida. Entre em contato para reativar seu acesso.";
+            static char feedbackStatus[160] = "";
+            static ImVec4 corFeedbackStatus = ImVec4(0.3f, 1.0f, 0.5f, 1.0f);
+
+            ImGui::TextDisabled("Clientes cadastrados (clique em 'Selecionar' para gerenciar):");
+            if (ImGui::BeginTable("TabelaStatusClientes", 6, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 165)))
+            {
+                ImGui::TableSetupColumn("ID", ImGuiTableColumnFlags_WidthFixed, 38.0f);
+                ImGui::TableSetupColumn("Estabelecimento", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn("Login", ImGuiTableColumnFlags_WidthFixed, 120.0f);
+                ImGui::TableSetupColumn("Cadastro / Venc.", ImGuiTableColumnFlags_WidthFixed, 165.0f);
+                ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, 85.0f);
+                ImGui::TableSetupColumn("Acao", ImGuiTableColumnFlags_WidthFixed, 85.0f);
+                ImGui::TableHeadersRow();
+
+                std::vector<DadosClienteCRM> listaClientes = obterListaClientes();
+                for (const auto &cli : listaClientes)
+                {
+                    ImGui::TableNextRow();
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%d", cli.id);
+
+                    ImGui::TableNextColumn();
+                    ImGui::Text("%s", cli.nomeExibicao.c_str());
+
+                    ImGui::TableNextColumn();
+                    ImGui::TextDisabled("%s", cli.username.c_str());
+
+                    ImGui::TableNextColumn();
+                    if (!cli.dataVencimento.empty())
+                    {
+                        ImGui::Text("%s | V:%s", cli.dataCadastro.c_str(), cli.dataVencimento.c_str());
+                    }
+                    else
+                    {
+                        ImGui::Text("%s", cli.dataCadastro.c_str());
+                    }
+
+                    ImGui::TableNextColumn();
+                    std::string st = obterStatusContaUsuario(cli.id);
+                    if (st == "ATIVO")
+                    {
+                        ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.5f, 1.0f), "ATIVO");
+                    }
+                    else if (st == "PAUSADO")
+                    {
+                        ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "PAUSADO");
+                    }
+                    else
+                    {
+                        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "%s", st.c_str());
+                    }
+
+                    ImGui::TableNextColumn();
+                    std::string btnLabel = "Selecionar##" + std::to_string(cli.id);
+                    if (ImGui::SmallButton(btnLabel.c_str()))
+                    {
+                        snprintf(buscaStatusCliente, sizeof(buscaStatusCliente), "%s", cli.username.c_str());
+                        snprintf(dataVencimentoInput, sizeof(dataVencimentoInput), "%s", cli.dataVencimento.c_str());
+                    }
+                }
+                ImGui::EndTable();
+            }
+
+            ImGui::Spacing();
+            ImGui::SetNextItemWidth(220.0f);
+            ImGui::InputText("Login ou ID##status", buscaStatusCliente, IM_ARRAYSIZE(buscaStatusCliente));
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(140.0f);
+            ImGui::InputText("Vencimento (DD/MM/AAAA)", dataVencimentoInput, IM_ARRAYSIZE(dataVencimentoInput));
+
+            ImGui::SetNextItemWidth(480.0f);
+            ImGui::InputText("Motivo / Aviso na Tela", motivoBloqueioInput, IM_ARRAYSIZE(motivoBloqueioInput));
+
+            auto resolverIdCliente = [](const char *entrada) -> int
+            {
+                if (!entrada || strlen(entrada) == 0)
+                    return -1;
+                bool apenasNumeros = true;
+                for (size_t i = 0; entrada[i] != '\0'; i++)
+                {
+                    if (!isdigit(static_cast<unsigned char>(entrada[i])))
+                    {
+                        apenasNumeros = false;
+                        break;
+                    }
+                }
+                if (apenasNumeros)
+                    return atoi(entrada);
+                return obterIdUsuarioPorUsername(entrada);
+            };
+
+            ImGui::Spacing();
+
+            // Botão 1: PAUSAR CONTA
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.45f, 0.05f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.88f, 0.55f, 0.10f, 1.0f));
+            if (ImGui::Button("Pausar Conta", ImVec2(140, 32)))
+            {
+                int idAlvo = resolverIdCliente(buscaStatusCliente);
+                if (idAlvo > 0 && alterarStatusContaUsuario(idAlvo, "PAUSADO", motivoBloqueioInput, dataVencimentoInput))
+                {
+                    snprintf(feedbackStatus, sizeof(feedbackStatus), "Conta (%s) PAUSADA com sucesso!", buscaStatusCliente);
+                    corFeedbackStatus = ImVec4(1.0f, 0.75f, 0.2f, 1.0f);
+                }
+                else
+                {
+                    snprintf(feedbackStatus, sizeof(feedbackStatus), "Cliente nao encontrado no banco.");
+                    corFeedbackStatus = ImVec4(1.0f, 0.35f, 0.35f, 1.0f);
+                }
+            }
+            ImGui::PopStyleColor(2);
+
+            ImGui::SameLine();
+
+            // Botão 2: BLOQUEAR CONTA
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.15f, 0.15f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.22f, 0.22f, 1.0f));
+            if (ImGui::Button("Bloquear Conta", ImVec2(140, 32)))
+            {
+                int idAlvo = resolverIdCliente(buscaStatusCliente);
+                if (idAlvo > 0 && alterarStatusContaUsuario(idAlvo, "BLOQUEADO", motivoBloqueioInput, dataVencimentoInput))
+                {
+                    snprintf(feedbackStatus, sizeof(feedbackStatus), "Conta (%s) BLOQUEADA com sucesso!", buscaStatusCliente);
+                    corFeedbackStatus = ImVec4(1.0f, 0.4f, 0.4f, 1.0f);
+                }
+                else
+                {
+                    snprintf(feedbackStatus, sizeof(feedbackStatus), "Cliente nao encontrado no banco.");
+                    corFeedbackStatus = ImVec4(1.0f, 0.35f, 0.35f, 1.0f);
+                }
+            }
+            ImGui::PopStyleColor(2);
+
+            ImGui::SameLine();
+
+            // Botão 3: REATIVAR CONTA
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.12f, 0.58f, 0.28f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.18f, 0.70f, 0.35f, 1.0f));
+            if (ImGui::Button("Reativar (Ativo)", ImVec2(150, 32)))
+            {
+                int idAlvo = resolverIdCliente(buscaStatusCliente);
+                if (idAlvo > 0 && alterarStatusContaUsuario(idAlvo, "ATIVO", "", dataVencimentoInput))
+                {
+                    snprintf(feedbackStatus, sizeof(feedbackStatus), "Conta (%s) REATIVADA! Acesso liberado.", buscaStatusCliente);
+                    corFeedbackStatus = ImVec4(0.3f, 1.0f, 0.5f, 1.0f);
+                }
+                else
+                {
+                    snprintf(feedbackStatus, sizeof(feedbackStatus), "Cliente nao encontrado no banco.");
+                    corFeedbackStatus = ImVec4(1.0f, 0.35f, 0.35f, 1.0f);
+                }
+            }
+            ImGui::PopStyleColor(2);
+
+            if (strlen(feedbackStatus) > 0)
+            {
+                ImGui::Spacing();
+                ImGui::TextColored(corFeedbackStatus, "%s", feedbackStatus);
+            }
+
+            ImGui::Spacing();
             ImGui::Spacing();
             ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Area de Exclusao de Cadastros");
             ImGui::Separator();
@@ -854,7 +1023,7 @@ void RenderizarPainelAdmin(sqlite3 *db, int usuario_id)
 
             static char buscaCliente[64] = "";
             ImGui::SetNextItemWidth(280.0f);
-            ImGui::InputText("ID ou Login do Cliente", buscaCliente, IM_ARRAYSIZE(buscaCliente));
+            ImGui::InputText("ID ou Login do Cliente##excluir", buscaCliente, IM_ARRAYSIZE(buscaCliente));
             ImGui::SameLine();
             if (ImGui::Button("Excluir Registro", ImVec2(150, 0)))
             {

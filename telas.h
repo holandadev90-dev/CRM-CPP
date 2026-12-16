@@ -90,6 +90,15 @@ extern CadeirasContext ctx;
 // CORE / GERENCIAMENTO GLOBAL DE TELAS E JANELAS E TEMAS
 // ============================================================================
 
+struct TexturaLogin
+{
+    unsigned int id = 0;
+    int largura = 0;
+    int altura = 0;
+};
+
+TexturaLogin CarregarTexturaPainelLogin(const char *caminhoArquivo);
+
 void RenderizarTelaLogin(
     char *loginUsuario, size_t tamUsuario,
     char *loginSenha, size_t tamSenha,

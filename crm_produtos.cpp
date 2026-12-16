@@ -235,21 +235,47 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
         ImGui::OpenPopup(idModal.c_str());
     }
 
+    // Helper lambda local para botões estilo neon Sistema ZN (autocontido neste arquivo)
+    auto BotaoEstoqueZN = [](const char *label, ImVec2 size, ImVec4 bg, ImVec4 hover, ImVec4 border) -> bool
+    {
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.3f);
+        ImGui::PushStyleColor(ImGuiCol_Button, bg);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hover);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(bg.x * 0.8f, bg.y * 0.8f, bg.z * 0.8f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_Border, border);
+        bool clicked = ImGui::Button(label, size);
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(2);
+        return clicked;
+    };
+
     // --- 1. DETECÇÃO DE TELA (MOBILE VS DESKTOP) ---
     ImVec2 displaySize = ImGui::GetIO().DisplaySize;
     bool isMobile = (displaySize.x < 680.0f);
 
-    float modalW = isMobile ? (displaySize.x * 0.96f) : (std::min)(920.0f, displaySize.x * 0.92f);
-    float modalH = isMobile ? (displaySize.y * 0.92f) : (std::min)(730.0f, displaySize.y * 0.90f);
+    float modalW = isMobile ? (displaySize.x * 0.96f) : (std::min)(930.0f, displaySize.x * 0.92f);
+    float modalH = isMobile ? (displaySize.y * 0.92f) : (std::min)(740.0f, displaySize.y * 0.90f);
 
     ImGui::SetNextWindowSize(ImVec2(modalW, modalH), ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 
     ImDrawList *draw_list = ImGui::GetBackgroundDrawList();
-    draw_list->AddRectFilled(ImVec2(0, 0), displaySize, IM_COL32(0, 0, 0, 175));
+    draw_list->AddRectFilled(ImVec2(0, 0), displaySize, IM_COL32(0, 0, 0, 185));
 
+    // --- ESTILIZAÇÃO GLOBAL DO MODAL (SISTEMA ZN NEON) ---
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(isMobile ? 12.0f : 18.0f, 14.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.1f);
+
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.80f, 1.00f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.06f, 0.22f, 0.32f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.13f, 0.19f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.17f, 0.24f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.20f, 0.28f, 1.00f));
 
     if (ImGui::BeginPopupModal(idModal.c_str(), p_open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize))
     {
@@ -280,7 +306,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
         GarantirSchemaEstoqueRobusto(db);
 
         float availW = ImGui::GetContentRegionAvail().x;
-        float btnH = isMobile ? 38.0f : 32.0f;
+        float btnH = isMobile ? 38.0f : 33.0f;
         float spacing = ImGui::GetStyle().ItemSpacing.x;
 
         // --- CÁLCULOS DE DESEMPENHO ---
@@ -317,17 +343,25 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
         // =========================================================================
         if (isMobile)
         {
-            if (BotaoCancelar("← Voltar ao Painel", ImVec2(-FLT_MIN, btnH)))
+            if (BotaoEstoqueZN("← Voltar ao Painel",
+                               ImVec2(-FLT_MIN, btnH),
+                               ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                               ImVec4(0.22f, 0.28f, 0.36f, 1.00f),
+                               ImVec4(0.35f, 0.45f, 0.58f, 0.80f)))
             {
                 *p_open = false;
                 ImGui::CloseCurrentPopup();
             }
             ImGui::Spacing();
-            ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "📦 ESTOQUE E SERVIÇOS");
+            ImGui::TextColored(ImVec4(0.25f, 0.88f, 1.00f, 1.00f), "📦 ESTOQUE E SERVIÇOS");
         }
         else
         {
-            if (BotaoCancelar("← Voltar / Fechar", ImVec2(160, btnH)))
+            if (BotaoEstoqueZN("← Voltar / Fechar",
+                               ImVec2(165.0f, btnH),
+                               ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                               ImVec4(0.22f, 0.28f, 0.36f, 1.00f),
+                               ImVec4(0.35f, 0.45f, 0.58f, 0.80f)))
             {
                 *p_open = false;
                 ImGui::CloseCurrentPopup();
@@ -336,47 +370,56 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
             const char *tituloDesempenho = "📦 Visão Geral de Desempenho do Estoque";
             float largTituloDes = ImGui::CalcTextSize(tituloDesempenho).x;
             ImGui::SetCursorPosX((availW - largTituloDes) * 0.5f + 40.0f);
-            ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", tituloDesempenho);
+            ImGui::TextColored(ImVec4(0.25f, 0.88f, 1.00f, 1.00f), "%s", tituloDesempenho);
         }
 
         ImGui::Spacing();
 
         // =========================================================================
-        // 2. CARDS DE INDICADORES (KPIs)
+        // 2. CARDS DE INDICADORES (KPIs NEON)
         // =========================================================================
         float kpiW = (availW - spacing) * 0.5f;
-        float kpiH = isMobile ? 54.0f : 50.0f;
+        float kpiH = isMobile ? 60.0f : 56.0f;
 
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
 
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.11f, 0.20f, 0.14f, 1.0f));
-        ImGui::BeginChild("CardKpiLucro", ImVec2(kpiW, kpiH), true, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.15f, 0.14f, 0.96f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.14f, 0.92f, 0.65f, 0.70f));
+        ImGui::BeginChild("CardKpiLucro", ImVec2(kpiW, kpiH), true,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         {
-            ImGui::TextDisabled(isMobile ? "Lucro Histórico:" : "Lucro Histórico Total:");
-            ImGui::TextColored(ImVec4(0.25f, 1.0f, 0.45f, 1.0f), "R$ %.2f", lucroHistoricoTotalGeral);
+            ImGui::TextColored(ImVec4(0.70f, 0.84f, 0.82f, 1.0f), isMobile ? "Lucro Histórico:" : "Lucro Histórico Total:");
+            ImGui::TextColored(ImVec4(0.20f, 1.00f, 0.62f, 1.0f), "R$ %.2f", lucroHistoricoTotalGeral);
         }
         ImGui::EndChild();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleColor(2);
 
         ImGui::SameLine();
 
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.20f, 0.18f, 0.10f, 1.0f));
-        ImGui::BeginChild("CardKpiEstoque", ImVec2(kpiW, kpiH), true, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.14f, 0.12f, 0.06f, 0.96f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.00f, 0.78f, 0.25f, 0.70f));
+        ImGui::BeginChild("CardKpiEstoque", ImVec2(kpiW, kpiH), true,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         {
-            ImGui::TextDisabled(isMobile ? "Em Estoque:" : "Capital em Estoque:");
-            ImGui::TextColored(ImVec4(1.0f, 0.88f, 0.30f, 1.0f), "R$ %.2f", capitalEmEstoqueGeral);
+            ImGui::TextColored(ImVec4(0.86f, 0.82f, 0.70f, 1.0f), isMobile ? "Em Estoque:" : "Capital em Estoque:");
+            ImGui::TextColored(ImVec4(1.00f, 0.85f, 0.30f, 1.0f), "R$ %.2f", capitalEmEstoqueGeral);
         }
         ImGui::EndChild();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleColor(2);
 
-        ImGui::PopStyleVar();
+        ImGui::PopStyleVar(2);
         ImGui::Spacing();
 
         // =========================================================================
         // 3. BOTÃO DE NOVO CADASTRO
         // =========================================================================
-        float btnNovoW = isMobile ? -FLT_MIN : 230.0f;
-        if (BotaoSucesso(abrirFormCadastro ? "✕ Fechar Formulário" : "+ Cadastrar Novo Item", ImVec2(btnNovoW, btnH)))
+        float btnNovoW = isMobile ? -FLT_MIN : 235.0f;
+        if (BotaoEstoqueZN(abrirFormCadastro ? "✕ Fechar Formulário" : "+ Cadastrar Novo Item",
+                           ImVec2(btnNovoW, btnH),
+                           abrirFormCadastro ? ImVec4(0.45f, 0.14f, 0.16f, 0.95f) : ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                           abrirFormCadastro ? ImVec4(0.62f, 0.20f, 0.22f, 1.00f) : ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                           abrirFormCadastro ? ImVec4(1.00f, 0.36f, 0.36f, 0.85f) : ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
         {
             abrirFormCadastro = !abrirFormCadastro;
         }
@@ -384,27 +427,29 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
         if (abrirFormCadastro)
         {
             ImGui::Spacing();
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.13f, 0.15f, 0.18f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.11f, 0.16f, 0.98f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.78f, 1.00f, 0.65f));
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
 
-            float formH = isMobile ? 330.0f : 245.0f;
-            if (ImGui::BeginChild("PainelCadastroItem", ImVec2(availW, formH), true))
+            float formH = isMobile ? 336.0f : 252.0f;
+            if (ImGui::BeginChild("PainelCadastroItem", ImVec2(availW, formH), true, ImGuiWindowFlags_NoScrollWithMouse))
             {
-                ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "✨ Novo Item / Cadastro Rápido");
+                ImGui::TextColored(ImVec4(0.25f, 0.88f, 1.00f, 1.00f), "✨ Novo Item / Cadastro Rápido");
                 ImGui::Separator();
                 ImGui::Spacing();
 
                 if (isMobile)
                 {
-                    ImGui::Text("Nome do Item:");
+                    ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Nome do Item:");
                     ImGui::SetNextItemWidth(-FLT_MIN);
                     ImGui::InputText("##inputNomeProd", nomeProd, IM_ARRAYSIZE(nomeProd));
 
-                    ImGui::Text("Categoria / Tipo:");
+                    ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Categoria / Tipo:");
                     ImGui::SetNextItemWidth(-FLT_MIN);
                     ImGui::Combo("##comboTipoProd", &tipoSelecionado, tiposItens, IM_ARRAYSIZE(tiposItens));
 
-                    ImGui::Text("Custo (R$) / Venda (R$):");
+                    ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Custo (R$) / Venda (R$):");
                     float halfW = (ImGui::GetContentRegionAvail().x - spacing) * 0.5f;
                     ImGui::SetNextItemWidth(halfW);
                     ImGui::InputFloat("##inputCustoProd", &custoProd, 0.0f, 0.0f, "Custo: %.2f");
@@ -414,7 +459,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
 
                     if (tipoSelecionado != 2)
                     {
-                        ImGui::Text("Estoque Inicial:");
+                        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Estoque Inicial:");
                         ImGui::SetNextItemWidth(-FLT_MIN);
                         ImGui::InputInt("##inputQtdProd", &qtdProd);
                     }
@@ -423,13 +468,13 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                 {
                     if (ImGui::BeginTable("TabelaCadastroItem", 2, ImGuiTableFlags_SizingFixedFit, ImVec2(0, 0)))
                     {
-                        ImGui::TableSetupColumn("Rotulo", ImGuiTableColumnFlags_WidthFixed, 160.0f);
+                        ImGui::TableSetupColumn("Rotulo", ImGuiTableColumnFlags_WidthFixed, 165.0f);
                         ImGui::TableSetupColumn("Campo", ImGuiTableColumnFlags_WidthStretch);
 
                         ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
                         ImGui::AlignTextToFramePadding();
-                        ImGui::Text("Nome do Item:");
+                        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Nome do Item:");
                         ImGui::TableSetColumnIndex(1);
                         ImGui::SetNextItemWidth(-FLT_MIN);
                         ImGui::InputText("##inputNomeProd", nomeProd, IM_ARRAYSIZE(nomeProd));
@@ -437,7 +482,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                         ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
                         ImGui::AlignTextToFramePadding();
-                        ImGui::Text("Tipo / Categoria:");
+                        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Tipo / Categoria:");
                         ImGui::TableSetColumnIndex(1);
                         ImGui::SetNextItemWidth(-FLT_MIN);
                         ImGui::Combo("##comboTipoProd", &tipoSelecionado, tiposItens, IM_ARRAYSIZE(tiposItens));
@@ -445,7 +490,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                         ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
                         ImGui::AlignTextToFramePadding();
-                        ImGui::Text("Preço de Custo (R$):");
+                        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Preço de Custo (R$):");
                         ImGui::TableSetColumnIndex(1);
                         ImGui::SetNextItemWidth(-FLT_MIN);
                         ImGui::InputFloat("##inputCustoProd", &custoProd, 0.5f, 1.0f, "%.2f");
@@ -453,7 +498,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                         ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
                         ImGui::AlignTextToFramePadding();
-                        ImGui::Text("Preço de Venda (R$):");
+                        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Preço de Venda (R$):");
                         ImGui::TableSetColumnIndex(1);
                         ImGui::SetNextItemWidth(-FLT_MIN);
                         ImGui::InputFloat("##inputVendaProd", &vendaProd, 0.5f, 1.0f, "%.2f");
@@ -463,7 +508,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                             ImGui::TableNextRow();
                             ImGui::TableSetColumnIndex(0);
                             ImGui::AlignTextToFramePadding();
-                            ImGui::Text("Estoque Inicial:");
+                            ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Estoque Inicial:");
                             ImGui::TableSetColumnIndex(1);
                             ImGui::SetNextItemWidth(-FLT_MIN);
                             ImGui::InputInt("##inputQtdProd", &qtdProd);
@@ -474,7 +519,11 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                 }
 
                 ImGui::Spacing();
-                if (BotaoSucesso("✅ Salvar Item no Estoque##btnSalvarProd", ImVec2(-FLT_MIN, btnH)))
+                if (BotaoEstoqueZN("✅ Salvar Item no Estoque##btnSalvarProd",
+                                   ImVec2(-FLT_MIN, btnH),
+                                   ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                                   ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                                   ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
                 {
                     if (strlen(nomeProd) > 0 && db != nullptr)
                     {
@@ -504,8 +553,8 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                 }
             }
             ImGui::EndChild();
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor();
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(2);
         }
 
         ImGui::Spacing();
@@ -513,6 +562,10 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
         // =========================================================================
         // 4. ABAS E INVENTÁRIO (CARDS SEM SCROLL HORIZONTAL NO CELULAR / TABELA NO PC)
         // =========================================================================
+        ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0.08f, 0.13f, 0.19f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0.12f, 0.35f, 0.52f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_TabActive, ImVec4(0.08f, 0.44f, 0.62f, 1.00f));
+
         if (ImGui::BeginTabBar("AbasNichoEstoque", ImGuiTabBarFlags_FittingPolicyScroll))
         {
             auto RenderizarInventarioPorTipo = [&](const char *filtroTipo)
@@ -590,32 +643,40 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                     ImGui::TextDisabled("💡 Toque 2x no item ou no botão Ações:");
                     float innerW = availW;
                     ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
 
                     for (const auto &item : itensFiltrados)
                     {
                         ImGui::PushID(item.id);
-                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.14f, 0.16f, 0.20f, 1.0f));
 
-                        if (ImGui::BeginChild("CardItemEst", ImVec2(innerW, 58.0f), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+                        ImVec4 corBordaCard = (item.tipo == "Servico")
+                                                  ? ImVec4(0.22f, 0.78f, 1.00f, 0.55f)
+                                                  : (item.estoque <= 0 ? ImVec4(1.00f, 0.28f, 0.28f, 0.65f) : ImVec4(0.14f, 0.85f, 0.62f, 0.55f));
+
+                        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.11f, 0.16f, 0.96f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, corBordaCard);
+
+                        if (ImGui::BeginChild("CardItemEst", ImVec2(innerW, 62.0f), true,
+                                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
                         {
                             float cardW = ImGui::GetContentRegionAvail().x;
-                            float btnAcaoW = 76.0f;
+                            float btnAcaoW = 80.0f;
 
                             ImGui::BeginGroup();
                             {
                                 ImGui::PushTextWrapPos(cardW - btnAcaoW - 8.0f);
-                                ImGui::TextColored(ImVec4(0.95f, 0.96f, 0.98f, 1.0f), "%s", item.nome.c_str());
+                                ImGui::TextColored(ImVec4(0.96f, 0.98f, 1.00f, 1.0f), "%s", item.nome.c_str());
                                 ImGui::PopTextWrapPos();
 
-                                ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.50f, 1.0f), "R$ %.2f", item.venda);
+                                ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "R$ %.2f", item.venda);
                                 ImGui::SameLine(0, 10);
 
                                 if (item.tipo == "Servico")
-                                    ImGui::TextColored(ImVec4(0.45f, 0.80f, 1.0f, 1.0f), "• Serviço");
+                                    ImGui::TextColored(ImVec4(0.30f, 0.85f, 1.00f, 1.0f), "• Serviço");
                                 else if (item.estoque <= 0)
-                                    ImGui::TextColored(ImVec4(1.0f, 0.30f, 0.30f, 1.0f), "• ESGOTADO");
+                                    ImGui::TextColored(ImVec4(1.00f, 0.30f, 0.30f, 1.0f), "• ESGOTADO");
                                 else if (item.estoque <= 3)
-                                    ImGui::TextColored(ImVec4(1.0f, 0.80f, 0.25f, 1.0f), "• Est: %d (Baixo)", item.estoque);
+                                    ImGui::TextColored(ImVec4(1.00f, 0.82f, 0.25f, 1.0f), "• Est: %d (Baixo)", item.estoque);
                                 else
                                     ImGui::TextDisabled("• Est: %d un.", item.estoque);
                             }
@@ -625,37 +686,46 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                                 AbrirMenuAcoesItem(item, 0);
 
                             ImGui::SameLine(cardW - btnAcaoW);
-                            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.72f, 1.0f));
-                            if (ImGui::Button("Ações ▾", ImVec2(btnAcaoW, 34.0f)))
+                            if (BotaoEstoqueZN("Ações ▾",
+                                               ImVec2(btnAcaoW, 36.0f),
+                                               ImVec4(0.08f, 0.32f, 0.56f, 0.96f),
+                                               ImVec4(0.12f, 0.45f, 0.76f, 1.00f),
+                                               ImVec4(0.25f, 0.80f, 1.00f, 0.85f)))
+                            {
                                 AbrirMenuAcoesItem(item, 0);
-                            ImGui::PopStyleColor();
+                            }
                         }
                         ImGui::EndChild();
 
                         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0))
                             AbrirMenuAcoesItem(item, 0);
 
-                        ImGui::PopStyleColor();
+                        ImGui::PopStyleColor(2);
                         ImGui::PopID();
                         ImGui::Spacing();
                     }
 
-                    ImGui::PopStyleVar();
+                    ImGui::PopStyleVar(2);
                 }
                 else
                 {
-                    // --- MODO DESKTOP: TABELA COMPLETA ---
+                    // --- MODO DESKTOP: TABELA COMPLETA ESTILIZADA ---
+                    ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, ImVec4(0.08f, 0.15f, 0.22f, 1.00f));
+                    ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.06f, 0.09f, 0.14f, 0.88f));
+                    ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(0.08f, 0.12f, 0.18f, 0.88f));
+                    ImGui::PushStyleColor(ImGuiCol_TableBorderLight, ImVec4(0.16f, 0.55f, 0.65f, 0.35f));
+
                     ImGuiTableFlags flagsTabela = ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
                     if (ImGui::BeginTable(filtroTipo, 7, flagsTabela, ImVec2(availW, alturaRestante)))
                     {
                         ImGui::TableSetupScrollFreeze(0, 1);
                         ImGui::TableSetupColumn("Nome", ImGuiTableColumnFlags_WidthStretch);
-                        ImGui::TableSetupColumn("Custo", ImGuiTableColumnFlags_WidthFixed, 72.0f);
-                        ImGui::TableSetupColumn("Venda", ImGuiTableColumnFlags_WidthFixed, 72.0f);
-                        ImGui::TableSetupColumn("Estoque", ImGuiTableColumnFlags_WidthFixed, 95.0f);
+                        ImGui::TableSetupColumn("Custo", ImGuiTableColumnFlags_WidthFixed, 76.0f);
+                        ImGui::TableSetupColumn("Venda", ImGuiTableColumnFlags_WidthFixed, 76.0f);
+                        ImGui::TableSetupColumn("Estoque", ImGuiTableColumnFlags_WidthFixed, 102.0f);
                         ImGui::TableSetupColumn("Vendidos", ImGuiTableColumnFlags_WidthFixed, 75.0f);
-                        ImGui::TableSetupColumn("Lucro", ImGuiTableColumnFlags_WidthFixed, 85.0f);
-                        ImGui::TableSetupColumn("Ações", ImGuiTableColumnFlags_WidthFixed, 195.0f);
+                        ImGui::TableSetupColumn("Lucro", ImGuiTableColumnFlags_WidthFixed, 88.0f);
+                        ImGui::TableSetupColumn("Ações", ImGuiTableColumnFlags_WidthFixed, 205.0f);
                         ImGui::TableHeadersRow();
 
                         for (const auto &item : itensFiltrados)
@@ -676,11 +746,11 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
 
                             ImGui::TableSetColumnIndex(3);
                             if (item.tipo == "Servico")
-                                ImGui::TextDisabled("Serviço");
+                                ImGui::TextColored(ImVec4(0.30f, 0.85f, 1.00f, 1.0f), "Serviço");
                             else if (item.estoque <= 0)
-                                ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "0 (ESGOTADO)");
+                                ImGui::TextColored(ImVec4(1.0f, 0.28f, 0.28f, 1.0f), "0 (ESGOTADO)");
                             else if (item.estoque <= 3)
-                                ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "%d (Baixo)", item.estoque);
+                                ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "%d (Baixo)", item.estoque);
                             else
                                 ImGui::Text("%d un.", item.estoque);
 
@@ -688,42 +758,64 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                             ImGui::Text("%d un.", item.totalVendido);
 
                             ImGui::TableSetColumnIndex(5);
-                            ImGui::TextColored(ImVec4(0.25f, 1.0f, 0.45f, 1.0f), "R$ %.2f", item.lucroAcumulado);
+                            ImGui::TextColored(ImVec4(0.20f, 1.00f, 0.62f, 1.0f), "R$ %.2f", item.lucroAcumulado);
 
                             ImGui::TableSetColumnIndex(6);
                             if (item.estoque <= 0 && item.tipo != "Servico")
                             {
                                 ImGui::BeginDisabled();
-                                BotaoSucesso("Vender##dis", ImVec2(56, 24));
+                                BotaoEstoqueZN("Vender##dis", ImVec2(58.0f, 25.0f),
+                                               ImVec4(0.06f, 0.45f, 0.34f, 0.95f),
+                                               ImVec4(0.09f, 0.60f, 0.45f, 1.00f),
+                                               ImVec4(0.16f, 0.90f, 0.68f, 0.85f));
                                 ImGui::EndDisabled();
                             }
                             else
                             {
-                                if (BotaoSucesso("Vender##act", ImVec2(56, 24)))
+                                if (BotaoEstoqueZN("Vender##act", ImVec2(58.0f, 25.0f),
+                                                   ImVec4(0.06f, 0.45f, 0.34f, 0.95f),
+                                                   ImVec4(0.09f, 0.60f, 0.45f, 1.00f),
+                                                   ImVec4(0.16f, 0.90f, 0.68f, 0.85f)))
+                                {
                                     AbrirMenuAcoesItem(item, 1);
+                                }
                             }
 
                             ImGui::SameLine();
                             if (item.tipo == "Servico")
                             {
                                 ImGui::BeginDisabled();
-                                ImGui::Button("Repor##dis", ImVec2(52, 24));
+                                BotaoEstoqueZN("Repor##dis", ImVec2(54.0f, 25.0f),
+                                               ImVec4(0.08f, 0.32f, 0.56f, 0.95f),
+                                               ImVec4(0.12f, 0.45f, 0.76f, 1.00f),
+                                               ImVec4(0.25f, 0.80f, 1.00f, 0.85f));
                                 ImGui::EndDisabled();
                             }
                             else
                             {
-                                if (ImGui::Button("Repor##act", ImVec2(52, 24)))
+                                if (BotaoEstoqueZN("Repor##act", ImVec2(54.0f, 25.0f),
+                                                   ImVec4(0.08f, 0.32f, 0.56f, 0.95f),
+                                                   ImVec4(0.12f, 0.45f, 0.76f, 1.00f),
+                                                   ImVec4(0.25f, 0.80f, 1.00f, 0.85f)))
+                                {
                                     AbrirMenuAcoesItem(item, 2);
+                                }
                             }
 
                             ImGui::SameLine();
-                            if (BotaoCancelar("Excluir##del", ImVec2(58, 24)))
+                            if (BotaoEstoqueZN("Excluir##del", ImVec2(60.0f, 25.0f),
+                                               ImVec4(0.50f, 0.12f, 0.14f, 0.95f),
+                                               ImVec4(0.68f, 0.18f, 0.20f, 1.00f),
+                                               ImVec4(1.00f, 0.35f, 0.35f, 0.85f)))
+                            {
                                 AbrirMenuAcoesItem(item, 3);
+                            }
 
                             ImGui::PopID();
                         }
                         ImGui::EndTable();
                     }
+                    ImGui::PopStyleColor(4);
                 }
             };
 
@@ -750,6 +842,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
 
             ImGui::EndTabBar();
         }
+        ImGui::PopStyleColor(3);
 
         // =========================================================================
         // 5. POPUP CENTRAL DE AÇÕES DO ITEM (VENDER / REPOR / EXCLUIR / DETALHES)
@@ -760,19 +853,22 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
             abrirPopupAcaoItem = false;
         }
 
-        float popupAcaoW = isMobile ? (displaySize.x * 0.90f) : 400.0f;
+        float popupAcaoW = isMobile ? (displaySize.x * 0.90f) : 410.0f;
         ImGui::SetNextWindowSize(ImVec2(popupAcaoW, 0.0f), ImGuiCond_Always);
         ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.80f, 1.00f, 0.90f));
 
         if (ImGui::BeginPopupModal("Gerenciar Item##ModalAcaoItem", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
         {
             float pW = ImGui::GetContentRegionAvail().x;
             bool ehServico = (itemAcaoTipo == "Servico");
 
-            ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "📦 %s", itemAcaoNome.c_str());
+            ImGui::TextColored(ImVec4(0.25f, 0.88f, 1.00f, 1.00f), "📦 %s", itemAcaoNome.c_str());
             ImGui::TextDisabled("Venda: R$ %.2f | Custo: R$ %.2f | Lucro Total: R$ %.2f", itemAcaoVenda, itemAcaoCusto, itemAcaoLucro);
             if (!ehServico)
-                ImGui::Text("Estoque Atual: %d un. (Vendidos: %d)", itemAcaoEstoque, itemAcaoVendidos);
+                ImGui::TextColored(ImVec4(0.85f, 0.92f, 0.98f, 1.0f), "Estoque Atual: %d un. (Vendidos: %d)", itemAcaoEstoque, itemAcaoVendidos);
 
             ImGui::Spacing();
             ImGui::Separator();
@@ -783,7 +879,11 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                 bool semEstoque = (!ehServico && itemAcaoEstoque <= 0);
                 if (semEstoque)
                     ImGui::BeginDisabled();
-                if (BotaoSucesso("💰 Vender / Dar Baixa", ImVec2(-FLT_MIN, 42.0f)))
+                if (BotaoEstoqueZN("💰 Vender / Dar Baixa",
+                                   ImVec2(-FLT_MIN, 42.0f),
+                                   ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                                   ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                                   ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
                 {
                     qtdOperacao = 1;
                     modoOperacaoModal = 1;
@@ -795,19 +895,25 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
 
                 if (ehServico)
                     ImGui::BeginDisabled();
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.48f, 0.75f, 1.0f));
-                if (ImGui::Button("📥 Repor Estoque", ImVec2(-FLT_MIN, 42.0f)))
+                if (BotaoEstoqueZN("📥 Repor Estoque",
+                                   ImVec2(-FLT_MIN, 42.0f),
+                                   ImVec4(0.08f, 0.32f, 0.56f, 0.96f),
+                                   ImVec4(0.12f, 0.45f, 0.76f, 1.00f),
+                                   ImVec4(0.25f, 0.80f, 1.00f, 0.85f)))
                 {
                     qtdOperacao = 1;
                     modoOperacaoModal = 2;
                 }
-                ImGui::PopStyleColor();
                 if (ehServico)
                     ImGui::EndDisabled();
 
                 ImGui::Spacing();
 
-                if (BotaoCancelar("🗑️ Excluir Item", ImVec2(-FLT_MIN, 40.0f)))
+                if (BotaoEstoqueZN("🗑️ Excluir Item",
+                                   ImVec2(-FLT_MIN, 40.0f),
+                                   ImVec4(0.52f, 0.12f, 0.14f, 0.96f),
+                                   ImVec4(0.70f, 0.18f, 0.20f, 1.00f),
+                                   ImVec4(1.00f, 0.35f, 0.35f, 0.85f)))
                 {
                     modoOperacaoModal = 3;
                 }
@@ -816,24 +922,33 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                 ImGui::Separator();
                 ImGui::Spacing();
 
-                if (ImGui::Button("Fechar", ImVec2(-FLT_MIN, 38.0f)))
+                if (BotaoEstoqueZN("Fechar",
+                                   ImVec2(-FLT_MIN, 38.0f),
+                                   ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                                   ImVec4(0.22f, 0.28f, 0.36f, 1.00f),
+                                   ImVec4(0.35f, 0.45f, 0.58f, 0.75f)))
                 {
                     ImGui::CloseCurrentPopup();
                 }
             }
             else if (modoOperacaoModal == 1)
             {
-                ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.5f, 1.0f), "💰 Quantidade para Vender:");
+                ImGui::TextColored(ImVec4(0.20f, 1.00f, 0.62f, 1.00f), "💰 Quantidade para Vender:");
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 ImGui::InputInt("##qtdOpVenda", &qtdOperacao);
                 if (qtdOperacao < 1)
                     qtdOperacao = 1;
 
-                ImGui::Text("Total da Venda: R$ %.2f", itemAcaoVenda * qtdOperacao);
+                ImGui::Spacing();
+                ImGui::TextColored(ImVec4(0.88f, 0.95f, 1.00f, 1.00f), "Total da Venda: R$ %.2f", itemAcaoVenda * qtdOperacao);
                 ImGui::Spacing();
 
                 float halfBtn = (pW - spacing) * 0.5f;
-                if (BotaoSucesso("✅ Confirmar Venda", ImVec2(halfBtn, 40.0f)))
+                if (BotaoEstoqueZN("✅ Confirmar Venda",
+                                   ImVec2(halfBtn, 40.0f),
+                                   ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                                   ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                                   ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
                 {
                     if (!ehServico && (qtdOperacao > itemAcaoEstoque || itemAcaoEstoque <= 0))
                     {
@@ -891,7 +1006,11 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                     }
                 }
                 ImGui::SameLine();
-                if (BotaoCancelar("Voltar", ImVec2(halfBtn, 40.0f)))
+                if (BotaoEstoqueZN("Voltar",
+                                   ImVec2(halfBtn, 40.0f),
+                                   ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                                   ImVec4(0.22f, 0.28f, 0.36f, 1.00f),
+                                   ImVec4(0.35f, 0.45f, 0.58f, 0.75f)))
                 {
                     if (isMobile)
                         modoOperacaoModal = 0;
@@ -901,7 +1020,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
             }
             else if (modoOperacaoModal == 2)
             {
-                ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "📥 Quantidade para Adicionar:");
+                ImGui::TextColored(ImVec4(0.25f, 0.88f, 1.00f, 1.00f), "📥 Quantidade para Adicionar:");
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 ImGui::InputInt("##qtdOpRepor", &qtdOperacao);
                 if (qtdOperacao < 1)
@@ -909,7 +1028,11 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
 
                 ImGui::Spacing();
                 float halfBtn = (pW - spacing) * 0.5f;
-                if (BotaoSucesso("✅ Confirmar Reposição", ImVec2(halfBtn, 40.0f)))
+                if (BotaoEstoqueZN("✅ Confirmar Reposição",
+                                   ImVec2(halfBtn, 40.0f),
+                                   ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                                   ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                                   ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
                 {
                     if (db != nullptr)
                     {
@@ -927,7 +1050,11 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::SameLine();
-                if (BotaoCancelar("Voltar", ImVec2(halfBtn, 40.0f)))
+                if (BotaoEstoqueZN("Voltar",
+                                   ImVec2(halfBtn, 40.0f),
+                                   ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                                   ImVec4(0.22f, 0.28f, 0.36f, 1.00f),
+                                   ImVec4(0.35f, 0.45f, 0.58f, 0.75f)))
                 {
                     if (isMobile)
                         modoOperacaoModal = 0;
@@ -937,12 +1064,16 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
             }
             else if (modoOperacaoModal == 3)
             {
-                ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "⚠️ Deseja realmente excluir este item?");
+                ImGui::TextColored(ImVec4(1.0f, 0.34f, 0.34f, 1.00f), "⚠️ Deseja realmente excluir este item?");
                 ImGui::TextWrapped("O histórico financeiro já registrado será mantido.");
                 ImGui::Spacing();
 
                 float halfBtn = (pW - spacing) * 0.5f;
-                if (BotaoCancelar("🗑️ Sim, Excluir", ImVec2(halfBtn, 40.0f)))
+                if (BotaoEstoqueZN("🗑️ Sim, Excluir",
+                                   ImVec2(halfBtn, 40.0f),
+                                   ImVec4(0.55f, 0.12f, 0.14f, 0.96f),
+                                   ImVec4(0.74f, 0.18f, 0.20f, 1.00f),
+                                   ImVec4(1.00f, 0.35f, 0.35f, 0.85f)))
                 {
                     if (db != nullptr)
                     {
@@ -959,7 +1090,11 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::SameLine();
-                if (ImGui::Button("Cancelar", ImVec2(halfBtn, 40.0f)))
+                if (BotaoEstoqueZN("Cancelar",
+                                   ImVec2(halfBtn, 40.0f),
+                                   ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                                   ImVec4(0.22f, 0.28f, 0.36f, 1.00f),
+                                   ImVec4(0.35f, 0.45f, 0.58f, 0.75f)))
                 {
                     if (isMobile)
                         modoOperacaoModal = 0;
@@ -970,6 +1105,7 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
 
             ImGui::EndPopup();
         }
+        ImGui::PopStyleColor(2);
 
         // --- MODAL DE AVISO DE ESTOQUE INSUFICIENTE ---
         if (mostrarAvisoEstoqueInsuficiente)
@@ -978,8 +1114,12 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
             mostrarAvisoEstoqueInsuficiente = false;
         }
 
-        ImGui::SetNextWindowSize(ImVec2(isMobile ? (displaySize.x * 0.88f) : 380.0f, 0.0f), ImGuiCond_Always);
-        if (ImGui::BeginPopupModal("Estoque Insuficiente##AvisoModal", NULL, ImGuiWindowFlags_AlwaysAutoResize))
+        ImGui::SetNextWindowSize(ImVec2(isMobile ? (displaySize.x * 0.88f) : 390.0f, 0.0f), ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.06f, 0.07f, 0.10f, 0.98f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.00f, 0.28f, 0.28f, 0.90f));
+        ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.32f, 0.08f, 0.10f, 1.00f));
+
+        if (ImGui::BeginPopupModal("Estoque Insuficiente##AvisoModal", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
         {
             ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "⚠️ Operação Bloqueada!");
             ImGui::Spacing();
@@ -988,10 +1128,17 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
             ImGui::Separator();
             ImGui::Spacing();
 
-            if (BotaoSucesso("Entendido (OK)", ImVec2(-FLT_MIN, 38)))
+            if (BotaoEstoqueZN("Entendido (OK)",
+                               ImVec2(-FLT_MIN, 38.0f),
+                               ImVec4(0.58f, 0.14f, 0.16f, 0.96f),
+                               ImVec4(0.75f, 0.20f, 0.22f, 1.00f),
+                               ImVec4(1.00f, 0.38f, 0.38f, 0.90f)))
+            {
                 ImGui::CloseCurrentPopup();
+            }
             ImGui::EndPopup();
         }
+        ImGui::PopStyleColor(3);
 
         ImGui::EndPopup();
     }
@@ -1000,5 +1147,6 @@ void RenderizarJanelaProdutos(bool *p_open, int usuario_id, std::string tipoNego
         *p_open = false;
     }
 
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(5);
 }

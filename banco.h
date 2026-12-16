@@ -22,6 +22,8 @@ struct DadosClienteCRM
     std::string tipoNegocio;
     std::string nomePosto = "Estacao";
     std::string nomeProfissional = "Profissional";
+    std::string dataCadastro = "";
+    std::string dataVencimento = "";
 };
 
 struct ItemFinanceiroBruto
@@ -98,6 +100,8 @@ bool cadastrarNovoUsuario(std::string usuario, std::string senha, std::string ti
                           std::string nomePosto = "Estacao", std::string nomeProfissional = "Profissional");
 int obterIdUsuarioPorUsername(const std::string &username);
 std::string obterTipoNegocioPorUsername(const std::string &username);
+// Retorna dias restantes para vencer (negativo se vencido, 9999 se sem data) e atualiza status se venceu
+int verificarVencimentoConta(int usuarioId, std::string &statusAtualizado, std::string &motivoAtualizado);
 
 // ============================================================================
 // MÓDULO: FINANCEIRO E RELATÓRIOS
@@ -119,6 +123,9 @@ ResultadoFinanceiroConsolidado consultarFinanceiroConsolidado(
 
 void salvarConfiguracaoPix(int usuarioId, const std::string &chavePix, const std::string &nomeTitular, const std::string &caminhoQrCode);
 void carregarConfiguracaoPix(int usuarioId, char *outChave, size_t sizeChave, char *outTitular, size_t sizeTitular, char *outCaminhoQr, size_t sizeCaminhoQr);
+// Controle de bloqueio / pausa de assinatura da conta
+bool alterarStatusContaUsuario(int usuarioId, const std::string &novoStatus, const std::string &motivo, const std::string &dataVencimento = "");
+std::string obterStatusContaUsuario(int usuarioId, std::string *motivoOut = nullptr);
 
 void salvarTemaUsuario(int usuarioId, int temaId);
 int obterTemaUsuario(int usuarioId);

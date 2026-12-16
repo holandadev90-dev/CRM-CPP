@@ -97,6 +97,75 @@ GLuint ObterOuCarregarTextura(const std::string &caminhoArquivo)
 // ========================== FUNÇÕES DA CADEIRA E BARBEIRO ==========================
 // ===================================================================================
 
+// Função auxiliar para desenhar a moldura futurista chanfrada estilo Sistema ZN
+static void DesenharMolduraCardZN(ImDrawList *drawList, ImVec2 pMin, ImVec2 pMax, ImVec4 corTema, bool mostrarFotoFundo, GLuint texID)
+{
+    float chanfro = 14.0f;
+
+    // 1. Fundo escuro profundo com leve transparência
+    ImVec2 ptsFundo[8] = {
+        ImVec2(pMin.x + chanfro, pMin.y),
+        ImVec2(pMax.x - chanfro, pMin.y),
+        ImVec2(pMax.x, pMin.y + chanfro),
+        ImVec2(pMax.x, pMax.y - chanfro),
+        ImVec2(pMax.x - chanfro, pMax.y),
+        ImVec2(pMin.x + chanfro, pMax.y),
+        ImVec2(pMin.x, pMax.y - chanfro),
+        ImVec2(pMin.x, pMin.y + chanfro)};
+    drawList->AddConvexPolyFilled(ptsFundo, 8, IM_COL32(10, 15, 22, 238));
+
+    // 2. Foto de fundo da cadeira (se cadastrada)
+    if (mostrarFotoFundo && texID != 0)
+    {
+        drawList->AddImage(
+            (void *)(intptr_t)texID,
+            ImVec2(pMin.x + 3.0f, pMin.y + 3.0f),
+            ImVec2(pMax.x - 3.0f, pMax.y - 3.0f),
+            ImVec2(0, 0),
+            ImVec2(1, 1),
+            IM_COL32(255, 255, 255, 75));
+        // Película escura sobre a foto para garantir leitura perfeita dos textos
+        drawList->AddRectFilled(ImVec2(pMin.x + 3.0f, pMin.y + 3.0f), ImVec2(pMax.x - 3.0f, pMax.y - 3.0f), IM_COL32(8, 12, 18, 145), 6.0f);
+    }
+
+    // 3. Faixa de brilho suave no topo do card
+    ImU32 corTopoGlow = ImGui::ColorConvertFloat4ToU32(ImVec4(corTema.x, corTema.y, corTema.z, 0.16f));
+    ImU32 corTransparente = ImGui::ColorConvertFloat4ToU32(ImVec4(corTema.x, corTema.y, corTema.z, 0.0f));
+    drawList->AddRectFilledMultiColor(
+        ImVec2(pMin.x + chanfro, pMin.y + 2.0f),
+        ImVec2(pMax.x - chanfro, pMin.y + 52.0f),
+        corTopoGlow, corTopoGlow, corTransparente, corTransparente);
+
+    // 4. Halo externo suave (efeito Neon)
+    ImU32 corHalo = ImGui::ColorConvertFloat4ToU32(ImVec4(corTema.x, corTema.y, corTema.z, 0.22f));
+    drawList->AddPolyline(ptsFundo, 8, corHalo, ImDrawFlags_Closed, 5.5f);
+
+    // 5. Borda principal nítida chanfrada
+    ImU32 corBorda = ImGui::ColorConvertFloat4ToU32(ImVec4(corTema.x, corTema.y, corTema.z, 0.95f));
+    drawList->AddPolyline(ptsFundo, 8, corBorda, ImDrawFlags_Closed, 2.0f);
+
+    // 6. Detalhe técnico nos cantos (chanfro reforçado estilo Sistema ZN)
+    drawList->AddLine(ImVec2(pMin.x + chanfro, pMin.y), ImVec2(pMin.x + chanfro + 28.0f, pMin.y), corBorda, 3.5f);
+    drawList->AddLine(ImVec2(pMax.x - chanfro - 28.0f, pMax.y), ImVec2(pMax.x - chanfro, pMax.y), corBorda, 3.5f);
+}
+
+static bool BotaoModernoZN(const char *label, ImVec2 tamanho, ImVec4 corBase, ImVec4 corHover, ImVec4 corBorda)
+{
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.2f);
+    ImGui::PushStyleColor(ImGuiCol_Button, corBase);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, corHover);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(corBase.x * 0.8f, corBase.y * 0.8f, corBase.z * 0.8f, 1.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, corBorda);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.97f, 0.99f, 1.00f, 1.00f));
+
+    bool clicou = ImGui::Button(label, tamanho);
+
+    ImGui::PopStyleColor(5);
+    ImGui::PopStyleVar(2);
+    return clicou;
+}
+
 // Função auxiliar pequena para deixar o título do card em maiúsculas com acentuação segura
 static std::string ParaMaiusculoPT(std::string texto)
 {
@@ -115,7 +184,6 @@ void CadeirasBarber()
     sprintf(bufferDataHoje, "%04d-%02d-%02d", 1900 + ltm->tm_year, 1 + ltm->tm_mon, ltm->tm_mday);
     std::string dataHojeStr(bufferDataHoje);
 
-    // Termos dinâmicos configurados para esta conta (com fallback seguro)
     std::string termoPosto = ctx.nomePosto.empty() ? "Estacao" : ctx.nomePosto;
     std::string termoProf = ctx.nomeProfissional.empty() ? "Profissional" : ctx.nomeProfissional;
     std::string termoPostoMaiusculo = ParaMaiusculoPT(termoPosto);
@@ -124,7 +192,7 @@ void CadeirasBarber()
     struct BarbeiroInfoLocal
     {
         int id;
-        int numeroOrdem; // Mantém o número real da estação mesmo quando filtrado
+        int numeroOrdem;
         std::string nome;
         std::string fotoPath;
     };
@@ -151,7 +219,6 @@ void CadeirasBarber()
         sqlite3_finalize(stmtBarbeiros);
     }
 
-    // Estado do filtro rápido por sessão (0 = Mostrar Todas)
     static int filtroBarbeiroId = 0;
     static int ultimoUsuarioFiltro = -1;
     if (ultimoUsuarioFiltro != ctx.usuarioLogadoId)
@@ -160,7 +227,6 @@ void CadeirasBarber()
         ultimoUsuarioFiltro = ctx.usuarioLogadoId;
     }
 
-    // Valida se o ID filtrado ainda existe (caso a cadeira tenha sido excluída)
     if (filtroBarbeiroId != 0)
     {
         bool encontrado = false;
@@ -176,7 +242,7 @@ void CadeirasBarber()
             filtroBarbeiroId = 0;
     }
 
-    // --- BARRA SUPERIOR RESPONSIVA ---
+    // --- BARRA SUPERIOR RESPONSIVA (ESTILO NEON SISTEMA ZN) ---
     float larguraTotalBarra = ImGui::GetContentRegionAvail().x;
     float espacamentoBarra = ImGui::GetStyle().ItemSpacing.x;
     bool modoTelaEstreita = (larguraTotalBarra < 520.0f);
@@ -184,95 +250,96 @@ void CadeirasBarber()
     std::string labelBtnAdd = "+ Adicionar " + termoPosto + "##btnMainAdd";
     float larguraBtnAdd = modoTelaEstreita
                               ? larguraTotalBarra
-                              : std::max(165.0f, ImGui::CalcTextSize(("+ Adicionar " + termoPosto).c_str()).x + 28.0f);
+                              : std::max(172.0f, ImGui::CalcTextSize(("+ Adicionar " + termoPosto).c_str()).x + 30.0f);
 
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.6f, 0.3f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.7f, 0.4f, 1.0f));
-
-    if (ImGui::Button(labelBtnAdd.c_str(), ImVec2(larguraBtnAdd, 32)))
+    if (BotaoModernoZN(labelBtnAdd.c_str(),
+                       ImVec2(larguraBtnAdd, 34.0f),
+                       ImVec4(0.06f, 0.48f, 0.36f, 0.95f),
+                       ImVec4(0.08f, 0.62f, 0.46f, 1.00f),
+                       ImVec4(0.15f, 0.92f, 0.68f, 0.85f)))
     {
         FecharTodasAsJanelasExclusivas();
         ctx.modalAdicionar = true;
     }
-    ImGui::PopStyleColor(2);
 
     if (!modoTelaEstreita)
         ImGui::SameLine();
 
-    float larguraBtnPix = modoTelaEstreita ? (larguraTotalBarra - espacamentoBarra) * 0.5f : 135.0f;
+    float larguraBtnPix = modoTelaEstreita ? (larguraTotalBarra - espacamentoBarra) * 0.5f : 142.0f;
 
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.4f, 0.7f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.5f, 0.8f, 1.0f));
-
-    if (ImGui::Button("Configurar Pix##btnConfigPix", ImVec2(larguraBtnPix, 32)))
+    if (BotaoModernoZN("Configurar Pix##btnConfigPix",
+                       ImVec2(larguraBtnPix, 34.0f),
+                       ImVec4(0.08f, 0.30f, 0.55f, 0.95f),
+                       ImVec4(0.12f, 0.40f, 0.72f, 1.00f),
+                       ImVec4(0.25f, 0.72f, 1.00f, 0.80f)))
     {
         FecharTodasAsJanelasExclusivas();
         ctx.modalConfigPix = true;
     }
-    ImGui::PopStyleColor(2);
 
     ImGui::SameLine();
-    float larguraBtnVerPix = modoTelaEstreita ? (larguraTotalBarra - espacamentoBarra) * 0.5f : 155.0f;
+    float larguraBtnVerPix = modoTelaEstreita ? (larguraTotalBarra - espacamentoBarra) * 0.5f : 162.0f;
 
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.50f, 0.10f, 1.0f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.60f, 0.20f, 1.0f));
-
-    if (ImGui::Button("📱 Ver / Copiar Pix##btnVerPix", ImVec2(larguraBtnVerPix, 32)))
+    if (BotaoModernoZN("📱 Ver / Copiar Pix##btnVerPix",
+                       ImVec2(larguraBtnVerPix, 34.0f),
+                       ImVec4(0.62f, 0.36f, 0.06f, 0.95f),
+                       ImVec4(0.78f, 0.46f, 0.10f, 1.00f),
+                       ImVec4(1.00f, 0.72f, 0.22f, 0.85f)))
     {
         FecharTodasAsJanelasExclusivas();
         ctx.modalReceberPix = true;
     }
-    ImGui::PopStyleColor(2);
 
-    // --- BARRA DE FILTRO RÁPIDO (IDEAL PARA USO COMPARTILHADO NO CELULAR / BALCÃO) ---
+    // --- BARRA DE FILTRO RÁPIDO (CORRIGIDA: SEM CORTE E SEM TRAVAR SCROLL) ---
     if (listaBarbeiros.size() > 1)
     {
         ImGui::Spacing();
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.10f, 0.14f, 0.85f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.08f, 0.12f, 0.88f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.12f, 0.45f, 0.42f, 0.55f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f, 6.0f));
 
-        if (ImGui::BeginChild("barra_filtro_estacoes", ImVec2(-1.0f, 40.0f), true, ImGuiWindowFlags_HorizontalScrollbar))
+        if (ImGui::BeginChild("barra_filtro_estacoes", ImVec2(-1.0f, 54.0f), true,
+                              ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
         {
-            ImGui::SetCursorPosY((40.0f - 26.0f) * 0.5f);
-
-            // Botão "Todas"
             bool todasAtivo = (filtroBarbeiroId == 0);
-            ImGui::PushStyleColor(ImGuiCol_Button, todasAtivo ? ImVec4(0.18f, 0.62f, 0.35f, 1.0f) : ImVec4(0.16f, 0.20f, 0.27f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, todasAtivo ? ImVec4(0.24f, 0.72f, 0.42f, 1.0f) : ImVec4(0.24f, 0.30f, 0.40f, 1.0f));
-            if (ImGui::Button("Todas##filtro_todas", ImVec2(72.0f, 26.0f)))
+            if (BotaoModernoZN("Todas##filtro_todas",
+                               ImVec2(76.0f, 26.0f),
+                               todasAtivo ? ImVec4(0.08f, 0.52f, 0.38f, 1.0f) : ImVec4(0.10f, 0.14f, 0.20f, 0.9f),
+                               todasAtivo ? ImVec4(0.12f, 0.65f, 0.48f, 1.0f) : ImVec4(0.16f, 0.22f, 0.30f, 1.0f),
+                               todasAtivo ? ImVec4(0.20f, 0.95f, 0.70f, 0.9f) : ImVec4(0.25f, 0.32f, 0.42f, 0.5f)))
             {
                 filtroBarbeiroId = 0;
             }
-            ImGui::PopStyleColor(2);
 
-            // Botões individuais por estação/profissional
             for (const auto &b : listaBarbeiros)
             {
-                ImGui::SameLine(0.0f, 6.0f);
+                ImGui::SameLine(0.0f, 8.0f);
                 bool ativo = (filtroBarbeiroId == b.id);
 
-                std::string labelFiltro = std::to_string(b.numeroOrdem) + " - " + (b.nome.empty() ? termoPosto : b.nome) + "##filtro_" + std::to_string(b.id);
-                float largBtnFiltro = std::max(85.0f, ImGui::CalcTextSize((std::to_string(b.numeroOrdem) + " - " + b.nome).c_str()).x + 22.0f);
+                std::string textoVisivel = std::to_string(b.numeroOrdem) + " - " + (b.nome.empty() ? termoPosto : b.nome);
+                std::string labelFiltro = textoVisivel + "##filtro_" + std::to_string(b.id);
+                float largBtnFiltro = std::max(88.0f, ImGui::CalcTextSize(textoVisivel.c_str()).x + 24.0f);
 
-                ImGui::PushStyleColor(ImGuiCol_Button, ativo ? ImVec4(0.18f, 0.62f, 0.35f, 1.0f) : ImVec4(0.16f, 0.20f, 0.27f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ativo ? ImVec4(0.24f, 0.72f, 0.42f, 1.0f) : ImVec4(0.24f, 0.30f, 0.40f, 1.0f));
-                if (ImGui::Button(labelFiltro.c_str(), ImVec2(largBtnFiltro, 26.0f)))
+                if (BotaoModernoZN(labelFiltro.c_str(),
+                                   ImVec2(largBtnFiltro, 26.0f),
+                                   ativo ? ImVec4(0.08f, 0.52f, 0.38f, 1.0f) : ImVec4(0.10f, 0.14f, 0.20f, 0.9f),
+                                   ativo ? ImVec4(0.12f, 0.65f, 0.48f, 1.0f) : ImVec4(0.16f, 0.22f, 0.30f, 1.0f),
+                                   ativo ? ImVec4(0.20f, 0.95f, 0.70f, 0.9f) : ImVec4(0.25f, 0.32f, 0.42f, 0.5f)))
                 {
                     filtroBarbeiroId = b.id;
                 }
-                ImGui::PopStyleColor(2);
             }
         }
         ImGui::EndChild();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(2);
     }
 
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
 
-    // Monta a lista efetiva que será renderizada na tela (todas ou apenas a filtrada)
     std::vector<BarbeiroInfoLocal> listaExibicao;
     for (const auto &b : listaBarbeiros)
     {
@@ -280,7 +347,7 @@ void CadeirasBarber()
             listaExibicao.push_back(b);
     }
 
-    // --- GRID RESPONSIVO + ISOLAMENTO VERTICAL NO CELULAR ---
+    // --- GRID RESPONSIVO DOS CARDS ---
     if (listaExibicao.empty())
     {
         ImGui::TextDisabled("Nenhum registro cadastrado (%s / %s). Clique em '+ Adicionar %s'.",
@@ -290,11 +357,10 @@ void CadeirasBarber()
     {
         int totalItens = (int)listaExibicao.size();
         float larguraDisponivel = ImGui::GetContentRegionAvail().x;
-        float espacamento = 16.0f;
+        float espacamento = 18.0f;
 
-        // Parâmetros confortáveis para celular, notebook e monitor grande
-        float larguraMinCard = 290.0f;
-        float larguraMaxCard = 410.0f;
+        float larguraMinCard = 295.0f;
+        float larguraMaxCard = 415.0f;
 
         int colunasQueCabem = (int)((larguraDisponivel + espacamento) / (larguraMinCard + espacamento));
         if (colunasQueCabem < 1)
@@ -307,20 +373,18 @@ void CadeirasBarber()
             larguraCard = larguraMaxCard;
 
         if (larguraDisponivel < larguraMinCard)
-            larguraCard = std::max(240.0f, larguraDisponivel);
+            larguraCard = std::max(245.0f, larguraDisponivel);
 
-        // Centraliza o bloco de cards se sobrar espaço lateral
         float larguraTotalBloco = (larguraCard * colunasNaLinha) + (espacamento * (colunasNaLinha - 1));
         float margemEsquerdaBloco = (larguraDisponivel > larguraTotalBloco) ? (larguraDisponivel - larguraTotalBloco) * 0.5f : 0.0f;
         float posXInicial = ImGui::GetCursorPosX() + margemEsquerdaBloco;
 
-        float alturaCard = 365.0f;
+        float alturaCard = 382.0f;
 
-        // Respiro vertical generoso no celular (1 coluna) para não mostrar o card de baixo
         float alturaDisponivelViewport = ImGui::GetContentRegionAvail().y;
         float espacamentoVertical = (colunasNaLinha == 1)
                                         ? std::max(140.0f, (alturaDisponivelViewport - alturaCard) * 0.85f)
-                                        : 20.0f;
+                                        : 22.0f;
 
         for (size_t i = 0; i < listaExibicao.size(); i++)
         {
@@ -340,7 +404,7 @@ void CadeirasBarber()
             int barbeiroID = listaExibicao[i].id;
             ImGui::PushID(barbeiroID);
 
-            // 1. LER O STATUS ATUAL DO PROFISSIONAL ANTES DE DEFINIR OS ESTILOS
+            // 1. LER STATUS ATUAL
             std::string statusAtualStr = "Livre";
             std::string sqlStatus = "SELECT status_atendimento FROM barbeiros WHERE id = " + std::to_string(barbeiroID) + ";";
             sqlite3_stmt *stmtStatus = nullptr;
@@ -375,105 +439,124 @@ void CadeirasBarber()
             bool estaEmAtendimento = !estaAtrasado && (temAtendimentoIniciado || statusAtualStr == "Ocupado" || statusAtualStr == "Em Atendimento");
             bool estaLivre = !estaAtrasado && !estaEmAtendimento && (statusAtualStr == "Livre" || statusAtualStr == "livre");
 
-            // 2. DEFINIR A COR DA BORDA COM BASE NO STATUS
-            ImVec4 corBordaDinamica;
+            // 2. PALETA NEON DINÂMICA POR STATUS (ESTILO SISTEMA ZN)
+            ImVec4 corTemaCard;
             if (estaAtrasado)
-                corBordaDinamica = ImVec4(1.0f, 0.25f, 0.25f, 0.95f); // Vermelho Alerta
+                corTemaCard = ImVec4(1.00f, 0.26f, 0.22f, 1.00f); // Vermelho/Coral Neon Alerta
             else if (estaEmAtendimento)
-                corBordaDinamica = ImVec4(0.95f, 0.70f, 0.15f, 0.95f); // Amarelo/Dourado Atendimento
+                corTemaCard = ImVec4(0.18f, 0.72f, 1.00f, 1.00f); // Azul Elétrico Neon Atendimento
             else
-                corBordaDinamica = ImVec4(0.20f, 0.85f, 0.40f, 0.95f); // Verde Livre
+                corTemaCard = ImVec4(0.10f, 0.92f, 0.65f, 1.00f); // Ciano-Verde Neon Livre
 
-            // 3. APLICAR OS ESTILOS DA BORDA E DO CONTAINER
-            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 2.5f);
-            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-            ImGui::PushStyleColor(ImGuiCol_Border, corBordaDinamica);
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.07f, 0.10f, 0.95f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f, 14.0f));
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
             std::string idContainerCadeira = "container_cadeira_" + std::to_string(barbeiroID);
-            if (ImGui::BeginChild(idContainerCadeira.c_str(), ImVec2(larguraCard, alturaCard), true, ImGuiWindowFlags_NoScrollbar))
+            if (ImGui::BeginChild(idContainerCadeira.c_str(), ImVec2(larguraCard, alturaCard), false,
+                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
             {
-                // Renderizar foto no fundo do card (se houver)
+                ImDrawList *drawCard = ImGui::GetWindowDrawList();
+                ImVec2 cardMin = ImGui::GetWindowPos();
+                ImVec2 cardMax = ImVec2(cardMin.x + ImGui::GetWindowWidth(), cardMin.y + ImGui::GetWindowHeight());
+
+                GLuint texID = 0;
+                bool temFoto = false;
                 if (!listaExibicao[i].fotoPath.empty())
                 {
-                    GLuint texID = ObterOuCarregarTextura(listaExibicao[i].fotoPath);
-                    if (texID != 0)
-                    {
-                        ImVec2 minPos = ImGui::GetWindowPos();
-                        ImVec2 maxPos = ImVec2(minPos.x + ImGui::GetWindowWidth(), minPos.y + ImGui::GetWindowHeight());
-                        ImU32 corFotoDestaque = IM_COL32(255, 255, 255, 110);
-
-                        ImGui::GetWindowDrawList()->AddImage(
-                            (void *)(intptr_t)texID,
-                            minPos,
-                            maxPos,
-                            ImVec2(0, 0),
-                            ImVec2(1, 1),
-                            corFotoDestaque);
-                    }
+                    texID = ObterOuCarregarTextura(listaExibicao[i].fotoPath);
+                    temFoto = (texID != 0);
                 }
+
+                // Desenha a moldura chanfrada futurista do Sistema ZN
+                DesenharMolduraCardZN(drawCard, cardMin, cardMax, corTemaCard, temFoto, texID);
 
                 std::string proximoCliente = buscarProximoAgendamento(db, barbeiroID, dataHojeStr);
 
-                // ==========================================
-                // CONTEÚDO VISUAL INTERNO DO POSTO / ESTAÇÃO
-                // ==========================================
-
-                // A. Título Dinâmico Centralizado com Número Real da Estação
+                // =========================================================
+                // A. CABEÇALHO DO CARD: TÍTULO RECUADO DA BORDA + BADGE
+                // =========================================================
                 char tituloPosto[64];
-                snprintf(tituloPosto, sizeof(tituloPosto), "%s %d", termoPostoMaiusculo.c_str(), listaExibicao[i].numeroOrdem);
-                float larguraColuna = ImGui::GetContentRegionAvail().x;
-                float larguraTextoPosto = ImGui::CalcTextSize(tituloPosto).x;
+                snprintf(tituloPosto, sizeof(tituloPosto), "%s %02d", termoPostoMaiusculo.c_str(), listaExibicao[i].numeroOrdem);
 
-                float startXPosto = (larguraColuna > larguraTextoPosto) ? (larguraColuna - larguraTextoPosto) * 0.5f : 0.0f;
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startXPosto);
-                ImGui::Text("%s", tituloPosto);
-                ImGui::Separator();
+                const char *textoBadge = estaAtrasado ? "ATRASADO!" : (estaEmAtendimento ? "EM ATENDIMENTO" : "DISPONÍVEL");
+                ImVec2 tamBadgeTexto = ImGui::CalcTextSize(textoBadge);
+                float badgeW = tamBadgeTexto.x + 20.0f;
+                float badgeH = 22.0f;
+
+                ImGui::SetCursorPos(ImVec2(14.0f, 14.0f));
+                ImGui::TextColored(ImVec4(0.96f, 0.99f, 1.00f, 1.00f), "%s", tituloPosto);
+
+                // Desenha pílula luminosa do status no canto superior direito
+                ImVec2 posBadgeMin(cardMax.x - 16.0f - badgeW, cardMin.y + 12.0f);
+                ImVec2 posBadgeMax(posBadgeMin.x + badgeW, posBadgeMin.y + badgeH);
+                ImU32 corBadgeBg = ImGui::ColorConvertFloat4ToU32(ImVec4(corTemaCard.x, corTemaCard.y, corTemaCard.z, 0.16f));
+                ImU32 corBadgeBorder = ImGui::ColorConvertFloat4ToU32(ImVec4(corTemaCard.x, corTemaCard.y, corTemaCard.z, 0.90f));
+                drawCard->AddRectFilled(posBadgeMin, posBadgeMax, corBadgeBg, 11.0f);
+                drawCard->AddRect(posBadgeMin, posBadgeMax, corBadgeBorder, 11.0f, 0, 1.3f);
+                drawCard->AddText(
+                    ImVec2(posBadgeMin.x + 10.0f, posBadgeMin.y + (badgeH - tamBadgeTexto.y) * 0.5f),
+                    ImGui::ColorConvertFloat4ToU32(corTemaCard),
+                    textoBadge);
 
                 ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
 
-                // B. Card do Profissional Dinâmico
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.05f, 0.08f, 0.85f));
+                // =========================================================
+                // B. BLOCO DO PROFISSIONAL (BORDA NEON SUTIL)
+                // =========================================================
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.08f, 0.12f, 0.88f));
+                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(corTemaCard.x, corTemaCard.y, corTemaCard.z, 0.55f));
+
                 std::string idCardBarbeiro = "card_barbeiro_" + std::to_string(barbeiroID);
-                if (ImGui::BeginChild(idCardBarbeiro.c_str(), ImVec2(-1.0f, 42.0f), true, ImGuiWindowFlags_NoScrollbar))
+                if (ImGui::BeginChild(idCardBarbeiro.c_str(), ImVec2(-1.0f, 40.0f), true,
+                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
                 {
                     std::string labelProfStr = termoProf + ": ";
                     const char *labelProf = labelProfStr.c_str();
                     const char *nomeProf = listaExibicao[i].nome.c_str();
 
-                    float labelWidth = ImGui::CalcTextSize(labelProf).x;
-                    float nameWidth = ImGui::CalcTextSize(nomeProf).x;
-                    float totalWidthProf = labelWidth + nameWidth;
+                    float totalWidthProf = ImGui::CalcTextSize(labelProf).x + ImGui::CalcTextSize(nomeProf).x;
                     float availWidthProf = ImGui::GetContentRegionAvail().x;
-
                     float startX = (availWidthProf > totalWidthProf) ? (availWidthProf - totalWidthProf) * 0.5f : 0.0f;
-                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
-                    ImGui::SetCursorPosY((42.0f - ImGui::GetTextLineHeight()) * 0.5f);
 
-                    ImGui::TextColored(ImVec4(0.7f, 0.7f, 0.7f, 1.0f), "%s", labelProf);
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
+                    ImGui::SetCursorPosY((40.0f - ImGui::GetTextLineHeight()) * 0.5f);
+
+                    ImGui::TextColored(ImVec4(0.65f, 0.72f, 0.80f, 1.0f), "%s", labelProf);
                     ImGui::SameLine(0, 0);
-                    ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "%s", nomeProf);
+                    ImGui::TextColored(ImVec4(0.25f, 0.90f, 1.00f, 1.0f), "%s", nomeProf);
                 }
                 ImGui::EndChild();
-                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(2);
+                ImGui::PopStyleVar(2);
 
                 ImGui::Spacing();
 
-                // C. Rótulo "Próximo Agendamento:" Centralizado e Destacado em Amarelo
-                const char *tituloProx = "Próximo Agendamento:";
+                // =========================================================
+                // C. RÓTULO E CARD DO PRÓXIMO AGENDAMENTO
+                // =========================================================
+                const char *tituloProx = "PRÓXIMO AGENDAMENTO";
                 float tituloWidth = ImGui::CalcTextSize(tituloProx).x;
                 float availWidthWindow = ImGui::GetContentRegionAvail().x;
                 float startXTitulo = (availWidthWindow > tituloWidth) ? (availWidthWindow - tituloWidth) * 0.5f : 0.0f;
 
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startXTitulo);
-                ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", tituloProx);
+                ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.28f, 1.0f), "%s", tituloProx);
 
                 ImGui::Spacing();
 
-                // D. Card do Próximo Cliente (Horário + Nome com Destaque)
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.08f, 0.10f, 0.95f));
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.08f, 0.12f, 0.92f));
+                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(corTemaCard.x, corTemaCard.y, corTemaCard.z, 0.55f));
+
                 std::string idCardProx = "card_prox_" + std::to_string(barbeiroID);
-                if (ImGui::BeginChild(idCardProx.c_str(), ImVec2(-1.0f, 48.0f), true, ImGuiWindowFlags_NoScrollbar))
+                if (ImGui::BeginChild(idCardProx.c_str(), ImVec2(-1.0f, 46.0f), true,
+                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
                 {
                     float availWidthProx = ImGui::GetContentRegionAvail().x;
 
@@ -484,8 +567,8 @@ void CadeirasBarber()
                         float startX = (availWidthProx > textWidth) ? (availWidthProx - textWidth) * 0.5f : 0.0f;
 
                         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
-                        ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
-                        ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "%s", textNenhum);
+                        ImGui::SetCursorPosY((46.0f - ImGui::GetTextLineHeight()) * 0.5f);
+                        ImGui::TextColored(ImVec4(0.55f, 0.62f, 0.70f, 1.0f), "%s", textNenhum);
                     }
                     else
                     {
@@ -495,18 +578,15 @@ void CadeirasBarber()
                             std::string horaStr = proximoCliente.substr(0, posHifen + 3);
                             std::string nomeStr = proximoCliente.substr(posHifen + 3);
 
-                            float widthHora = ImGui::CalcTextSize(horaStr.c_str()).x;
-                            float widthNome = ImGui::CalcTextSize(nomeStr.c_str()).x;
-                            float totalWidth = widthHora + widthNome;
-
+                            float totalWidth = ImGui::CalcTextSize(horaStr.c_str()).x + ImGui::CalcTextSize(nomeStr.c_str()).x;
                             float startX = (availWidthProx > totalWidth) ? (availWidthProx - totalWidth) * 0.5f : 0.0f;
 
                             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
-                            ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
+                            ImGui::SetCursorPosY((46.0f - ImGui::GetTextLineHeight()) * 0.5f);
 
                             ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.30f, 1.0f), "%s", horaStr.c_str());
                             ImGui::SameLine(0, 0);
-                            ImGui::TextColored(ImVec4(1.0f, 1.0f, 1.0f, 1.0f), "%s", nomeStr.c_str());
+                            ImGui::TextColored(ImVec4(0.98f, 0.99f, 1.00f, 1.0f), "%s", nomeStr.c_str());
                         }
                         else
                         {
@@ -514,61 +594,67 @@ void CadeirasBarber()
                             float startX = (availWidthProx > textWidth) ? (availWidthProx - textWidth) * 0.5f : 0.0f;
 
                             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startX);
-                            ImGui::SetCursorPosY((48.0f - ImGui::GetTextLineHeight()) * 0.5f);
-                            ImGui::TextColored(ImVec4(0.95f, 0.95f, 0.95f, 1.00f), "%s", proximoCliente.c_str());
+                            ImGui::SetCursorPosY((46.0f - ImGui::GetTextLineHeight()) * 0.5f);
+                            ImGui::TextColored(ImVec4(0.95f, 0.98f, 1.00f, 1.00f), "%s", proximoCliente.c_str());
                         }
                     }
                 }
                 ImGui::EndChild();
-                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(2);
+                ImGui::PopStyleVar(2);
 
                 ImGui::Spacing();
 
-                // E. Status Visual Centralizado e Destacado
+                // =========================================================
+                // D. STATUS CENTRALIZADO COM INDICADOR LUMINOSO
+                // =========================================================
                 const char *textoStatus = estaAtrasado ? "● ATRASADO!" : (estaEmAtendimento ? "● Em Atendimento" : "● Livre");
-                ImVec4 corStatus = estaAtrasado ? ImVec4(1.0f, 0.3f, 0.3f, 1.0f) : (estaEmAtendimento ? ImVec4(0.9f, 0.7f, 0.1f, 1.0f) : ImVec4(0.2f, 0.9f, 0.4f, 1.0f));
-
                 float larguraTextoStatus = ImGui::CalcTextSize(textoStatus).x;
-                float startXStatus = (larguraColuna > larguraTextoStatus) ? (larguraColuna - larguraTextoStatus) * 0.5f : 0.0f;
+                float startXStatus = (availWidthWindow > larguraTextoStatus) ? (availWidthWindow - larguraTextoStatus) * 0.5f : 0.0f;
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + startXStatus);
-                ImGui::TextColored(corStatus, "%s", textoStatus);
+                ImGui::TextColored(corTemaCard, "%s", textoStatus);
 
                 ImGui::Spacing();
                 ImGui::Separator();
                 ImGui::Spacing();
 
-                // F. Botões de Ação Principais
+                // =========================================================
+                // E. TODOS OS BOTÕES DE AÇÃO MODERNIZADOS (CIRÚRGICO)
+                // =========================================================
                 if (!estaLivre)
                 {
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.60f, 0.10f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.70f, 0.20f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.75f, 0.50f, 0.00f, 1.0f));
-
-                    if (ImGui::Button("🧾 Fechar Comanda / Pagamento##btnComandaPadrao", ImVec2(-1.0f, 34.0f)))
+                    if (BotaoModernoZN("🧾 Fechar Comanda / Pagamento##btnComandaPadrao",
+                                       ImVec2(-1.0f, 35.0f),
+                                       ImVec4(0.68f, 0.42f, 0.06f, 0.96f),
+                                       ImVec4(0.84f, 0.54f, 0.10f, 1.00f),
+                                       ImVec4(1.00f, 0.78f, 0.25f, 0.90f)))
                     {
                         FecharTodasAsJanelasExclusivas();
                         ctx.cadeiraSelecionadaID = barbeiroID;
                         ctx.modalFechamento = true;
                     }
-                    ImGui::PopStyleColor(3);
                 }
                 else
                 {
-                    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.6f, 0.3f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.7f, 0.4f, 1.0f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.1f, 0.5f, 0.2f, 1.0f));
-
-                    if (ImGui::Button("Registrar Encaixe##btnStatus", ImVec2(-1.0f, 34.0f)))
+                    if (BotaoModernoZN("+ Registrar Encaixe##btnStatus",
+                                       ImVec2(-1.0f, 35.0f),
+                                       ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                                       ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                                       ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
                     {
                         FecharTodasAsJanelasExclusivas();
                         ctx.cadeiraSelecionadaParaEncaixe = barbeiroID;
                         ctx.modalEncaixe = true;
                     }
-                    ImGui::PopStyleColor(3);
                 }
 
                 ImGui::Spacing();
-                if (ImGui::Button("Gerenciar / Agendar", ImVec2(-1.0f, 34.0f)))
+
+                if (BotaoModernoZN("Gerenciar / Agendar",
+                                   ImVec2(-1.0f, 34.0f),
+                                   ImVec4(0.07f, 0.32f, 0.48f, 0.95f),
+                                   ImVec4(0.10f, 0.44f, 0.65f, 1.00f),
+                                   ImVec4(0.22f, 0.78f, 0.95f, 0.80f)))
                 {
                     FecharTodasAsJanelasExclusivas();
 
@@ -583,15 +669,16 @@ void CadeirasBarber()
 
                 ImGui::Spacing();
 
-                // G. Botões Secundários Lado a Lado (Foto, Editar e Excluir)
+                // F. Botões Secundários Lado a Lado (Foto, Editar e Excluir)
                 float larguraDisponivelCard = ImGui::GetContentRegionAvail().x;
                 float espacamentoItem = ImGui::GetStyle().ItemSpacing.x;
                 float larguraBotaoTerca = (larguraDisponivelCard - (espacamentoItem * 2.0f)) / 3.0f;
 
-                // --- BOTÃO FOTO ---
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.4f, 0.6f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.5f, 0.7f, 1.0f));
-                if (ImGui::Button("📷 Foto", ImVec2(larguraBotaoTerca, 30.0f)))
+                if (BotaoModernoZN("📷 Foto",
+                                   ImVec2(larguraBotaoTerca, 30.0f),
+                                   ImVec4(0.10f, 0.26f, 0.44f, 0.92f),
+                                   ImVec4(0.15f, 0.36f, 0.60f, 1.00f),
+                                   ImVec4(0.30f, 0.68f, 0.98f, 0.70f)))
                 {
                     FecharTodasAsJanelasExclusivas();
 
@@ -599,12 +686,14 @@ void CadeirasBarber()
                     memset(ctx.caminhoFotoInput, 0, sizeof(ctx.caminhoFotoInput));
                     ctx.modalAdicionarFoto = true;
                 }
-                ImGui::PopStyleColor(2);
 
                 ImGui::SameLine();
 
-                // --- BOTÃO EDITAR ---
-                if (ImGui::Button("Editar", ImVec2(larguraBotaoTerca, 30.0f)))
+                if (BotaoModernoZN("Editar",
+                                   ImVec2(larguraBotaoTerca, 30.0f),
+                                   ImVec4(0.12f, 0.28f, 0.34f, 0.92f),
+                                   ImVec4(0.18f, 0.40f, 0.48f, 1.00f),
+                                   ImVec4(0.32f, 0.75f, 0.85f, 0.70f)))
                 {
                     FecharTodasAsJanelasExclusivas();
 
@@ -615,10 +704,11 @@ void CadeirasBarber()
 
                 ImGui::SameLine();
 
-                // --- BOTÃO EXCLUIR ---
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.7f, 0.2f, 0.2f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.3f, 0.3f, 1.0f));
-                if (ImGui::Button("Excluir", ImVec2(larguraBotaoTerca, 30.0f)))
+                if (BotaoModernoZN("Excluir",
+                                   ImVec2(larguraBotaoTerca, 30.0f),
+                                   ImVec4(0.48f, 0.12f, 0.14f, 0.92f),
+                                   ImVec4(0.65f, 0.18f, 0.20f, 1.00f),
+                                   ImVec4(1.00f, 0.35f, 0.35f, 0.75f)))
                 {
                     FecharTodasAsJanelasExclusivas();
 
@@ -627,17 +717,16 @@ void CadeirasBarber()
                     ctx.erroSenhaExclusao.clear();
                     ctx.modalExcluir = true;
                 }
-                ImGui::PopStyleColor(2);
             }
             ImGui::EndChild();
-            ImGui::PopStyleColor(2);
+            ImGui::PopStyleColor();
             ImGui::PopStyleVar(2);
 
             ImGui::PopID();
         }
     }
 
-    // RENDERIZADORES DE MODAIS
+    // RENDERIZADORES DE MODAIS (100% PRESERVADOS)
     RenderizarModalAdicionarCadeira(db);
     RenderizarModalEditarCadeira(db);
     RenderizarModalEncaixeRapido(db);
@@ -787,24 +876,58 @@ void RenderizarModalAlertaAtraso()
         ImGui::OpenPopup("Atenção: Atraso Pendente##ModalAlerta");
     }
 
-    if (ImGui::BeginPopupModal("Atenção: Atraso Pendente##ModalAlerta", &ctx.modalAlertaAtraso, ImGuiWindowFlags_AlwaysAutoResize))
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    float telaW = ImGui::GetIO().DisplaySize.x;
+    float modalW = (telaW < 450.0f) ? (telaW - 24.0f) : 430.0f;
+
+    ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(modalW, 0.0f), ImGuiCond_Always);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.06f, 0.07f, 0.10f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.00f, 0.26f, 0.26f, 0.90f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.32f, 0.08f, 0.10f, 1.00f));
+
+    if (ImGui::BeginPopupModal("Atenção: Atraso Pendente##ModalAlerta", &ctx.modalAlertaAtraso, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        ImGui::TextColored(ImVec4(1.0f, 0.3f, 0.3f, 1.0f), "CRÍTICO: Cadeira Travada!");
-        ImGui::Separator();
-        ImGui::Spacing();
-
-        ImGui::Text("Esta cadeira não pode ser liberada manualmente porque existe um");
-        ImGui::Text("agendamento anterior que ainda não foi concluído ou excluído.");
-        ImGui::Spacing();
-        ImGui::TextDisabled("Ação necessária:");
-        ImGui::Text("1. Clique em 'Gerenciar / Agendar' na cadeira.");
-        ImGui::Text("2. Clique em 'Feito' ou 'Excluir' no agendamento pendente.");
-
+        ImGui::TextColored(ImVec4(1.00f, 0.34f, 0.34f, 1.00f), "⚠️ CRÍTICO: CADEIRA TRAVADA!");
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
-        if (ImGui::Button("Entendido", ImVec2(120, 0)))
+        ImGui::TextWrapped("Esta cadeira não pode ser liberada manualmente porque existe um agendamento anterior que ainda não foi concluído ou excluído.");
+        ImGui::Spacing();
+
+        // Bloco de instrução com borda de destaque
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.24f, 0.06f, 0.07f, 0.75f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.00f, 0.32f, 0.32f, 0.70f));
+
+        ImGui::BeginChild("##BoxInstrucaoAtraso", ImVec2(-FLT_MIN, 74.0f), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::TextColored(ImVec4(1.00f, 0.78f, 0.25f, 1.00f), "Ação necessária:");
+        ImGui::TextWrapped("1. Clique em 'Gerenciar / Agendar' na cadeira.");
+        ImGui::TextWrapped("2. Clique em 'Feito' ou 'Excluir' no agendamento pendente.");
+        ImGui::EndChild();
+
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar();
+
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        float availW = ImGui::GetContentRegionAvail().x;
+        float btnW = (telaW < 450.0f) ? availW : 160.0f;
+        if (telaW >= 450.0f)
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (availW - btnW) * 0.5f);
+
+        if (BotaoModernoZN("Entendido",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.58f, 0.14f, 0.16f, 0.96f),
+                           ImVec4(0.75f, 0.20f, 0.22f, 1.00f),
+                           ImVec4(1.00f, 0.38f, 0.38f, 0.90f)))
         {
             ctx.modalAlertaAtraso = false;
             ImGui::CloseCurrentPopup();
@@ -812,6 +935,9 @@ void RenderizarModalAlertaAtraso()
 
         ImGui::EndPopup();
     }
+
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(3);
 }
 
 void RenderizarModalFechamento(sqlite3 *db)
@@ -825,15 +951,15 @@ void RenderizarModalFechamento(sqlite3 *db)
     ImVec2 displaySize = ImGui::GetIO().DisplaySize;
     bool isMobile = (displaySize.x < 600.0f);
 
-    float modalW = isMobile ? (displaySize.x * 0.96f) : 560.0f;
-    float modalH = isMobile ? (displaySize.y * 0.92f) : (std::min)(720.0f, displaySize.y * 0.90f);
+    float modalW = isMobile ? (displaySize.x * 0.96f) : 570.0f;
+    float modalH = isMobile ? (displaySize.y * 0.92f) : (std::min)(730.0f, displaySize.y * 0.90f);
 
     ImGui::SetNextWindowSize(ImVec2(modalW, modalH), ImGuiCond_Always);
     ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 
     // Fundo escuro (Overlay)
     ImDrawList *draw_list = ImGui::GetBackgroundDrawList();
-    draw_list->AddRectFilled(ImVec2(0, 0), displaySize, IM_COL32(0, 0, 0, 175));
+    draw_list->AddRectFilled(ImVec2(0, 0), displaySize, IM_COL32(0, 0, 0, 185));
 
     static float valorServico = 0.0f;
     static int ultimoBarbeiroCarregado = -1;
@@ -844,17 +970,28 @@ void RenderizarModalFechamento(sqlite3 *db)
     static int formaPagamento = 0; // 0: Pix, 1: Cartão, 2: Dinheiro
     static float valorPagoDinheiro = 0.0f;
 
+    // --- ESTILIZAÇÃO GLOBAL DO MODAL (SISTEMA ZN NEON) ---
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(isMobile ? 12.0f : 18.0f, 14.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.1f);
+
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.12f, 0.90f, 0.65f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.06f, 0.24f, 0.22f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.13f, 0.19f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.17f, 0.24f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.20f, 0.28f, 1.00f));
 
     if (ImGui::Begin("Fechamento de Comanda##ModalFechamento", &ctx.modalFechamento, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize))
     {
         ImGui::SetWindowFocus();
         float availW = ImGui::GetContentRegionAvail().x;
-        float btnHeight = isMobile ? 38.0f : 32.0f; // Botões mais altos no celular para facilitar o toque
+        float btnHeight = isMobile ? 38.0f : 34.0f;
 
         // Cabeçalho Limpo
-        ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.45f, 1.0f), "🧾 COMANDA - ESTAÇÃO / CADEIRA #%d", ctx.cadeiraSelecionadaID);
+        ImGui::TextColored(ImVec4(0.18f, 0.96f, 0.68f, 1.0f), "🧾 COMANDA - ESTAÇÃO / CADEIRA #%d", ctx.cadeiraSelecionadaID);
         ImGui::Separator();
         ImGui::Spacing();
 
@@ -888,19 +1025,22 @@ void RenderizarModalFechamento(sqlite3 *db)
         // =========================================================================
         // CARD 1: VALOR DO SERVIÇO PRINCIPAL
         // =========================================================================
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.13f, 0.15f, 0.18f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.11f, 0.16f, 0.96f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.14f, 0.78f, 0.72f, 0.55f));
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-        ImGui::BeginChild("CardServico", ImVec2(availW, isMobile ? 76.0f : 68.0f), true, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
+        ImGui::BeginChild("CardServico", ImVec2(availW, isMobile ? 76.0f : 68.0f), true,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         {
-            ImGui::TextColored(ImVec4(0.7f, 0.8f, 0.9f, 1.0f), "✂️ Valor do Serviço Principal (R$):");
+            ImGui::TextColored(ImVec4(0.75f, 0.85f, 0.92f, 1.0f), "✂️ Valor do Serviço Principal (R$):");
             ImGui::SetNextItemWidth(-FLT_MIN);
             ImGui::InputFloat("##valServico", &valorServico, 5.0f, 10.0f, "R$ %.2f");
             if (valorServico < 0.0f)
                 valorServico = 0.0f;
         }
         ImGui::EndChild();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
 
@@ -944,13 +1084,18 @@ void RenderizarModalFechamento(sqlite3 *db)
         if (selectedProdIdx >= (int)listaProdutos.size())
             selectedProdIdx = 0;
 
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.13f, 0.15f, 0.18f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.11f, 0.16f, 0.96f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.72f, 0.95f, 0.55f));
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-        float cardConsumoH = isMobile ? 225.0f : 195.0f;
-        ImGui::BeginChild("CardConsumo", ImVec2(availW, cardConsumoH), true, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
+        float cardConsumoH = isMobile ? 228.0f : 198.0f;
+        ImGui::BeginChild("CardConsumo", ImVec2(availW, cardConsumoH), true,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         {
-            ImGui::TextColored(ImVec4(0.35f, 0.75f, 0.95f, 1.0f), "📦 Adicionar Produtos / Serviços Extras:");
+            ImGui::TextColored(ImVec4(0.25f, 0.85f, 1.00f, 1.0f), "📦 Adicionar Produtos / Serviços Extras:");
 
+            ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.10f, 0.45f, 0.62f, 0.85f));
+            ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.14f, 0.55f, 0.75f, 0.90f));
             if (ImGui::BeginListBox("##ListaProdutosComanda", ImVec2(-FLT_MIN, 105.0f)))
             {
                 for (int i = 0; i < (int)listaProdutos.size(); i++)
@@ -973,6 +1118,7 @@ void RenderizarModalFechamento(sqlite3 *db)
                 }
                 ImGui::EndListBox();
             }
+            ImGui::PopStyleColor(2);
 
             ImGui::Spacing();
 
@@ -985,9 +1131,9 @@ void RenderizarModalFechamento(sqlite3 *db)
 
             // Linha de Quantidade + Botão Lançar (Adaptável Mobile/PC)
             ImGui::AlignTextToFramePadding();
-            ImGui::Text("Qtd:");
+            ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Qtd:");
             ImGui::SameLine();
-            ImGui::SetNextItemWidth(isMobile ? (ImGui::GetContentRegionAvail().x) : 110.0f);
+            ImGui::SetNextItemWidth(isMobile ? (ImGui::GetContentRegionAvail().x) : 112.0f);
             ImGui::InputInt("##qtdProdInput", &qtdAdicionar);
             if (qtdAdicionar < 1)
                 qtdAdicionar = 1;
@@ -1000,10 +1146,12 @@ void RenderizarModalFechamento(sqlite3 *db)
             if (itemSemEstoque)
                 ImGui::BeginDisabled();
 
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.70f, 1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.55f, 0.85f, 1.0f));
             float btnLancarW = isMobile ? -FLT_MIN : ImGui::GetContentRegionAvail().x;
-            if (ImGui::Button("+ Lançar na Comanda", ImVec2(btnLancarW, btnHeight)))
+            if (BotaoModernoZN("+ Lançar na Comanda",
+                               ImVec2(btnLancarW, btnHeight),
+                               ImVec4(0.08f, 0.34f, 0.58f, 0.96f),
+                               ImVec4(0.12f, 0.46f, 0.78f, 1.00f),
+                               ImVec4(0.25f, 0.78f, 1.00f, 0.85f)))
             {
                 if (!listaProdutos.empty() && selectedProdIdx < (int)listaProdutos.size())
                 {
@@ -1050,31 +1198,35 @@ void RenderizarModalFechamento(sqlite3 *db)
                     }
                 }
             }
-            ImGui::PopStyleColor(2);
 
             if (itemSemEstoque)
                 ImGui::EndDisabled();
         }
         ImGui::EndChild();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
 
         // =========================================================================
         // CARD 3: ITENS LANÇADOS NA COMANDA (TABELA COM SCROLL HORIZONTAL)
         // =========================================================================
-        ImGui::TextDisabled("📋 Itens Consumidos (%d):", (int)comandaDaCadeira.size());
+        ImGui::TextColored(ImVec4(0.75f, 0.85f, 0.92f, 1.0f), "📋 Itens Consumidos (%d):", (int)comandaDaCadeira.size());
         float totalProdutosConsumidos = 0.0f;
+
+        ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, ImVec4(0.08f, 0.15f, 0.22f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.06f, 0.09f, 0.14f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(0.08f, 0.12f, 0.18f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_TableBorderLight, ImVec4(0.16f, 0.55f, 0.65f, 0.35f));
 
         ImGuiTableFlags tableFlags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY;
         if (ImGui::BeginTable("TabelaComandaItens", 5, tableFlags, ImVec2(availW, 115.0f)))
         {
-            ImGui::TableSetupColumn("Item", ImGuiTableColumnFlags_WidthFixed, isMobile ? 130.0f : 190.0f);
+            ImGui::TableSetupColumn("Item", ImGuiTableColumnFlags_WidthFixed, isMobile ? 130.0f : 195.0f);
             ImGui::TableSetupColumn("Qtd", ImGuiTableColumnFlags_WidthFixed, 38.0f);
             ImGui::TableSetupColumn("Unit.", ImGuiTableColumnFlags_WidthFixed, 68.0f);
-            ImGui::TableSetupColumn("Subtotal", ImGuiTableColumnFlags_WidthFixed, 75.0f);
-            ImGui::TableSetupColumn("Rem.", ImGuiTableColumnFlags_WidthFixed, 42.0f);
+            ImGui::TableSetupColumn("Subtotal", ImGuiTableColumnFlags_WidthFixed, 76.0f);
+            ImGui::TableSetupColumn("Rem.", ImGuiTableColumnFlags_WidthFixed, 44.0f);
             ImGui::TableHeadersRow();
 
             for (size_t i = 0; i < comandaDaCadeira.size(); i++)
@@ -1090,25 +1242,27 @@ void RenderizarModalFechamento(sqlite3 *db)
                 ImGui::Text("R$%.2f", comandaDaCadeira[i].preco_unitario);
 
                 ImGui::TableSetColumnIndex(3);
-                ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.5f, 1.0f), "R$%.2f", comandaDaCadeira[i].subtotal);
+                ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "R$%.2f", comandaDaCadeira[i].subtotal);
 
                 ImGui::TableSetColumnIndex(4);
                 ImGui::PushID(static_cast<int>(i));
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.2f, 0.2f, 1.0f));
-                if (ImGui::Button("X", ImVec2(34, 22)))
+                if (BotaoModernoZN("X",
+                                   ImVec2(34.0f, 22.0f),
+                                   ImVec4(0.55f, 0.12f, 0.14f, 0.95f),
+                                   ImVec4(0.75f, 0.18f, 0.20f, 1.00f),
+                                   ImVec4(1.00f, 0.35f, 0.35f, 0.85f)))
                 {
                     comandaDaCadeira.erase(comandaDaCadeira.begin() + i);
-                    ImGui::PopStyleColor();
                     ImGui::PopID();
                     break;
                 }
-                ImGui::PopStyleColor();
                 ImGui::PopID();
 
                 totalProdutosConsumidos += comandaDaCadeira[i].subtotal;
             }
             ImGui::EndTable();
         }
+        ImGui::PopStyleColor(4);
 
         ImGui::Spacing();
 
@@ -1117,28 +1271,31 @@ void RenderizarModalFechamento(sqlite3 *db)
         // =========================================================================
         float valorTotalFinal = valorServico + totalProdutosConsumidos;
 
-        // Barra de Total Geral
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.10f, 0.22f, 0.14f, 1.0f));
+        // Barra de Total Geral (Destaque Neon Verde-Ciano)
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.18f, 0.15f, 0.98f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.16f, 0.95f, 0.68f, 0.85f));
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-        ImGui::BeginChild("CardTotal", ImVec2(availW, 42.0f), true, ImGuiWindowFlags_NoScrollbar);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.4f);
+        ImGui::BeginChild("CardTotal", ImVec2(availW, 44.0f), true,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         {
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
-            ImGui::Text("TOTAL A PAGAR:");
+            ImGui::TextColored(ImVec4(0.88f, 0.96f, 0.94f, 1.0f), "TOTAL A PAGAR:");
             ImGui::SameLine();
             char totalTxt[64];
             snprintf(totalTxt, sizeof(totalTxt), "R$ %.2f", valorTotalFinal);
             float txtW = ImGui::CalcTextSize(totalTxt).x;
             ImGui::SetCursorPosX(availW - txtW - 14.0f);
-            ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.45f, 1.0f), "%s", totalTxt);
+            ImGui::TextColored(ImVec4(0.20f, 1.00f, 0.65f, 1.0f), "%s", totalTxt);
         }
         ImGui::EndChild();
-        ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
-        ImGui::Text("💳 Forma de Pagamento:");
+        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "💳 Forma de Pagamento:");
 
-        // Botões estilo "Pill / Card" fáceis de clicar com o dedo (dividem a largura em 3)
+        // Botões estilo "Pill / Card" neon fáceis de clicar com o dedo
         float payBtnW = (availW - (ImGui::GetStyle().ItemSpacing.x * 2.0f)) / 3.0f;
         const char *nomesPag[3] = {"📱 Pix", "💳 Cartão", "💵 Dinheiro"};
         for (int p = 0; p < 3; p++)
@@ -1146,24 +1303,17 @@ void RenderizarModalFechamento(sqlite3 *db)
             if (p > 0)
                 ImGui::SameLine();
             bool selecionado = (formaPagamento == p);
-            if (selecionado)
-            {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.85f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.25f, 0.60f, 0.90f, 1.0f));
-            }
-            else
-            {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.20f, 0.24f, 1.0f));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.27f, 0.32f, 1.0f));
-            }
 
-            if (ImGui::Button(nomesPag[p], ImVec2(payBtnW, btnHeight)))
+            ImVec4 corBase = selecionado ? ImVec4(0.08f, 0.45f, 0.68f, 1.00f) : ImVec4(0.09f, 0.13f, 0.19f, 0.95f);
+            ImVec4 corHover = selecionado ? ImVec4(0.12f, 0.58f, 0.85f, 1.00f) : ImVec4(0.14f, 0.20f, 0.28f, 1.00f);
+            ImVec4 corBorda = selecionado ? ImVec4(0.25f, 0.88f, 1.00f, 0.95f) : ImVec4(0.24f, 0.32f, 0.42f, 0.55f);
+
+            if (BotaoModernoZN(nomesPag[p], ImVec2(payBtnW, btnHeight), corBase, corHover, corBorda))
             {
                 formaPagamento = p;
                 if (p == 2 && valorPagoDinheiro < valorTotalFinal)
                     valorPagoDinheiro = valorTotalFinal;
             }
-            ImGui::PopStyleColor(2);
         }
 
         ImGui::Spacing();
@@ -1171,48 +1321,58 @@ void RenderizarModalFechamento(sqlite3 *db)
         // Painel Dinâmico conforme Forma de Pagamento
         if (formaPagamento == 2)
         {
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.14f, 0.14f, 0.17f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.11f, 0.16f, 0.96f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.16f, 0.88f, 0.60f, 0.65f));
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-            ImGui::BeginChild("PainelDinheiro", ImVec2(availW, isMobile ? 88.0f : 78.0f), true, ImGuiWindowFlags_NoScrollbar);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
+            ImGui::BeginChild("PainelDinheiro", ImVec2(availW, isMobile ? 106.0f : 94.0f), true,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
-            ImGui::Text("Valor Recebido (R$):");
+            ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Valor Recebido (R$):");
             ImGui::SetNextItemWidth(-FLT_MIN);
             if (valorPagoDinheiro == 0.0f && valorTotalFinal > 0.0f)
                 valorPagoDinheiro = valorTotalFinal;
 
             ImGui::InputFloat("##valorPagoInput", &valorPagoDinheiro, 5.0f, 10.0f, "R$ %.2f");
 
+            ImGui::Spacing();
             float troco = valorPagoDinheiro - valorTotalFinal;
             if (troco >= 0.0f)
-                ImGui::TextColored(ImVec4(0.25f, 0.95f, 0.4f, 1.0f), "💵 TROCO A DEVOLVER: R$ %.2f", troco);
+                ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "💵 TROCO A DEVOLVER: R$ %.2f", troco);
             else
-                ImGui::TextColored(ImVec4(0.95f, 0.3f, 0.3f, 1.0f), "⚠️ Faltam R$ %.2f", -troco);
+                ImGui::TextColored(ImVec4(1.00f, 0.34f, 0.34f, 1.0f), "⚠️ Faltam R$ %.2f", -troco);
 
             ImGui::EndChild();
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor();
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(2);
         }
         else if (formaPagamento == 1)
         {
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.11f, 0.16f, 0.22f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.12f, 0.19f, 0.96f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.25f, 0.78f, 1.00f, 0.65f));
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-            ImGui::BeginChild("PainelCartao", ImVec2(availW, 56.0f), true, ImGuiWindowFlags_NoScrollbar);
-            ImGui::TextColored(ImVec4(0.45f, 0.85f, 1.0f, 1.0f), "💳 Passe R$ %.2f na maquininha", valorTotalFinal);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
+            ImGui::BeginChild("PainelCartao", ImVec2(availW, 56.0f), true,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::TextColored(ImVec4(0.30f, 0.85f, 1.00f, 1.0f), "💳 Passe R$ %.2f na maquininha", valorTotalFinal);
             ImGui::TextDisabled("Clique em Confirmar após aprovação.");
             ImGui::EndChild();
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor();
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(2);
         }
         else if (formaPagamento == 0)
         {
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.16f, 0.12f, 0.22f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.10f, 0.18f, 0.96f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.55f, 0.45f, 1.00f, 0.65f));
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
-            ImGui::BeginChild("PainelPix", ImVec2(availW, 56.0f), true, ImGuiWindowFlags_NoScrollbar);
-            ImGui::TextColored(ImVec4(0.85f, 0.5f, 1.0f, 1.0f), "📱 Cobrança Pix: R$ %.2f", valorTotalFinal);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
+            ImGui::BeginChild("PainelPix", ImVec2(availW, 56.0f), true,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::TextColored(ImVec4(0.75f, 0.58f, 1.00f, 1.0f), "📱 Cobrança Pix: R$ %.2f", valorTotalFinal);
             ImGui::TextDisabled("O QR Code será exibido ao confirmar.");
             ImGui::EndChild();
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor();
+            ImGui::PopStyleVar(2);
+            ImGui::PopStyleColor(2);
         }
 
         ImGui::Spacing();
@@ -1231,9 +1391,11 @@ void RenderizarModalFechamento(sqlite3 *db)
         if (!pagamentoValido)
             ImGui::BeginDisabled();
 
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.15f, 0.62f, 0.28f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.20f, 0.72f, 0.34f, 1.0f));
-        if (ImGui::Button("✅ Confirmar", ImVec2(wConfirmar, footerBtnH)))
+        if (BotaoModernoZN("✅ Confirmar",
+                           ImVec2(wConfirmar, footerBtnH),
+                           ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                           ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                           ImVec4(0.16f, 0.95f, 0.70f, 0.92f)))
         {
             if (dbAtivo && ctx.usuarioLogadoId > 0)
             {
@@ -1416,31 +1578,35 @@ void RenderizarModalFechamento(sqlite3 *db)
             ultimoBarbeiroCarregado = -1;
             valorPagoDinheiro = 0.0f;
         }
-        ImGui::PopStyleColor(2);
 
         if (!pagamentoValido)
             ImGui::EndDisabled();
 
         ImGui::SameLine();
 
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.28f, 0.28f, 0.32f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.38f, 0.38f, 0.42f, 1.0f));
-        if (ImGui::Button("Cancelar", ImVec2(wCancelar, footerBtnH)))
+        if (BotaoModernoZN("Cancelar",
+                           ImVec2(wCancelar, footerBtnH),
+                           ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                           ImVec4(0.45f, 0.16f, 0.18f, 1.00f),
+                           ImVec4(0.45f, 0.52f, 0.62f, 0.75f)))
         {
             ctx.modalFechamento = false;
             ultimoBarbeiroCarregado = -1;
         }
-        ImGui::PopStyleColor(2);
 
-        // Popup de Aviso de Estoque (Também responsivo)
+        // Popup de Aviso de Estoque (Estilizado no padrão Sistema ZN)
         if (mostrarAvisoEstoqueComanda)
         {
             ImGui::OpenPopup("Aviso de Estoque##ModalComandaEstoque");
             mostrarAvisoEstoqueComanda = false;
         }
 
-        ImGui::SetNextWindowSize(ImVec2(isMobile ? (displaySize.x * 0.88f) : 380.0f, 0.0f), ImGuiCond_Always);
-        if (ImGui::BeginPopupModal("Aviso de Estoque##ModalComandaEstoque", NULL, ImGuiWindowFlags_AlwaysAutoResize))
+        ImGui::SetNextWindowSize(ImVec2(isMobile ? (displaySize.x * 0.88f) : 390.0f, 0.0f), ImGuiCond_Always);
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.06f, 0.07f, 0.10f, 0.98f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.00f, 0.28f, 0.28f, 0.90f));
+        ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.32f, 0.08f, 0.10f, 1.00f));
+
+        if (ImGui::BeginPopupModal("Aviso de Estoque##ModalComandaEstoque", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
         {
             ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "⚠️ Estoque Insuficiente!");
             ImGui::Spacing();
@@ -1448,14 +1614,23 @@ void RenderizarModalFechamento(sqlite3 *db)
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();
-            if (ImGui::Button("Entendido", ImVec2(-FLT_MIN, 38)))
+            if (BotaoModernoZN("Entendido",
+                               ImVec2(-FLT_MIN, 38.0f),
+                               ImVec4(0.58f, 0.14f, 0.16f, 0.96f),
+                               ImVec4(0.75f, 0.20f, 0.22f, 1.00f),
+                               ImVec4(1.00f, 0.38f, 0.38f, 0.90f)))
+            {
                 ImGui::CloseCurrentPopup();
+            }
             ImGui::EndPopup();
         }
+        ImGui::PopStyleColor(3);
 
         ImGui::End();
     }
-    ImGui::PopStyleVar(2);
+
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(5);
 }
 
 // ========================== FUNÇÕES DE RENDERIZAÇÃO DE MODAIS ======================
@@ -1471,27 +1646,60 @@ void RenderizarModalAdicionarCadeira(sqlite3 *db)
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     float telaW = ImGui::GetIO().DisplaySize.x;
-    float modalW = (telaW < 420.0f) ? (telaW - 24.0f) : 380.0f;
+    float modalW = (telaW < 420.0f) ? (telaW - 24.0f) : 400.0f;
 
     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(modalW, 0.0f), ImGuiCond_Always);
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.10f, 0.88f, 0.62f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.06f, 0.22f, 0.25f, 1.00f));
+
     if (ImGui::BeginPopupModal("Nova Estação / Barbeiro###ModalAdicionarBarbeiroUnico", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        ImGui::TextWrapped("Cadastrar Novo Barbeiro / Cadeira");
+        std::string termoPosto = ctx.nomePosto.empty() ? "Estação" : ctx.nomePosto;
+        std::string termoProf = ctx.nomeProfissional.empty() ? "Profissional" : ctx.nomeProfissional;
+
+        ImGui::TextColored(ImVec4(0.16f, 0.95f, 0.70f, 1.00f), "+ CADASTRAR %s / %s",
+                           ParaMaiusculoPT(termoPosto).c_str(),
+                           ParaMaiusculoPT(termoProf).c_str());
+        ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
-        ImGui::TextDisabled("Nome do Barbeiro ou Estação:");
+        ImGui::TextColored(ImVec4(0.75f, 0.82f, 0.90f, 1.00f), "Nome do %s ou %s:", termoProf.c_str(), termoPosto.c_str());
+        ImGui::Spacing();
+
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.2f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 8.0f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.13f, 0.19f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.17f, 0.24f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.20f, 0.28f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.16f, 0.75f, 0.65f, 0.70f));
+
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##inputNovoBarb", "Ex: Cadeira 01 - João", ctx.novoNomeBarbeiro, IM_ARRAYSIZE(ctx.novoNomeBarbeiro));
+        bool apertouEnter = ImGui::InputTextWithHint("##inputNovoBarb", "Ex: Cadeira 01 - João",
+                                                     ctx.novoNomeBarbeiro, IM_ARRAYSIZE(ctx.novoNomeBarbeiro),
+                                                     ImGuiInputTextFlags_EnterReturnsTrue);
+
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(3);
+
         ImGui::Spacing();
         ImGui::Spacing();
 
         float btnW = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.6f, 0.3f, 1.0f));
-        if (ImGui::Button("Salvar Cadeira##btnSalvarBarb", ImVec2(btnW, 36.0f)))
+        if (BotaoModernoZN("Salvar Cadeira##btnSalvarBarb",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                           ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                           ImVec4(0.16f, 0.95f, 0.70f, 0.90f)) ||
+            apertouEnter)
         {
             if (strlen(ctx.novoNomeBarbeiro) > 0)
             {
@@ -1508,16 +1716,24 @@ void RenderizarModalAdicionarCadeira(sqlite3 *db)
                 ImGui::CloseCurrentPopup();
             }
         }
-        ImGui::PopStyleColor();
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancelar##btnCancelBarb", ImVec2(btnW, 36.0f)))
+
+        if (BotaoModernoZN("Cancelar##btnCancelBarb",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                           ImVec4(0.22f, 0.27f, 0.35f, 1.00f),
+                           ImVec4(0.40f, 0.48f, 0.58f, 0.75f)))
         {
             memset(ctx.novoNomeBarbeiro, 0, sizeof(ctx.novoNomeBarbeiro));
             ImGui::CloseCurrentPopup();
         }
+
         ImGui::EndPopup();
     }
+
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(3);
 }
 
 void RenderizarModalEditarCadeira(sqlite3 *db)
@@ -1530,27 +1746,59 @@ void RenderizarModalEditarCadeira(sqlite3 *db)
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     float telaW = ImGui::GetIO().DisplaySize.x;
-    float modalW = (telaW < 420.0f) ? (telaW - 24.0f) : 380.0f;
+    float modalW = (telaW < 420.0f) ? (telaW - 24.0f) : 400.0f;
 
     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(modalW, 0.0f), ImGuiCond_Always);
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.78f, 0.95f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.06f, 0.22f, 0.28f, 1.00f));
+
     if (ImGui::BeginPopupModal("Editar Barbeiro / Cadeira###ModalEditarBarbeiroUnico", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        ImGui::TextWrapped("Editar Nome do Barbeiro (ID: %d)", ctx.cadeiraSelecionadaID);
+        std::string termoProf = ctx.nomeProfissional.empty() ? "Profissional" : ctx.nomeProfissional;
+
+        ImGui::TextColored(ImVec4(0.25f, 0.85f, 1.00f, 1.00f), "EDITAR %s (ID: %d)",
+                           ParaMaiusculoPT(termoProf).c_str(),
+                           ctx.cadeiraSelecionadaID);
+        ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
-        ImGui::TextDisabled("Novo Nome:");
+        ImGui::TextColored(ImVec4(0.75f, 0.82f, 0.90f, 1.00f), "Novo Nome:");
+        ImGui::Spacing();
+
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.2f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 8.0f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.13f, 0.19f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.17f, 0.24f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.20f, 0.28f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.22f, 0.78f, 0.95f, 0.70f));
+
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputTextWithHint("##inputEditBarb", "Digite o novo nome...", ctx.editNomeBarbeiro, IM_ARRAYSIZE(ctx.editNomeBarbeiro));
+        bool apertouEnter = ImGui::InputTextWithHint("##inputEditBarb", "Digite o novo nome...",
+                                                     ctx.editNomeBarbeiro, IM_ARRAYSIZE(ctx.editNomeBarbeiro),
+                                                     ImGuiInputTextFlags_EnterReturnsTrue);
+
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(3);
+
         ImGui::Spacing();
         ImGui::Spacing();
 
         float btnW = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.6f, 0.3f, 1.0f));
-        if (ImGui::Button("Atualizar Nome##btnUpdateBarb", ImVec2(btnW, 36.0f)))
+        if (BotaoModernoZN("Atualizar Nome##btnUpdateBarb",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                           ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                           ImVec4(0.16f, 0.95f, 0.70f, 0.90f)) ||
+            apertouEnter)
         {
             if (strlen(ctx.editNomeBarbeiro) > 0)
             {
@@ -1567,15 +1815,23 @@ void RenderizarModalEditarCadeira(sqlite3 *db)
                 ImGui::CloseCurrentPopup();
             }
         }
-        ImGui::PopStyleColor();
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancelar##btnCancelEdit", ImVec2(btnW, 36.0f)))
+
+        if (BotaoModernoZN("Cancelar##btnCancelEdit",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                           ImVec4(0.22f, 0.27f, 0.35f, 1.00f),
+                           ImVec4(0.40f, 0.48f, 0.58f, 0.75f)))
         {
             ImGui::CloseCurrentPopup();
         }
+
         ImGui::EndPopup();
     }
+
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(3);
 }
 
 static void GarantirTabelaCatalogoServicos(sqlite3 *db, int usuarioId)
@@ -2178,24 +2434,30 @@ void RenderizarModalEncaixeRapido(sqlite3 *db)
     }
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(420.0f, 0.0f), ImGuiCond_Appearing);
+    float telaW = ImGui::GetIO().DisplaySize.x;
+    float modalW = (telaW < 450.0f) ? (telaW - 24.0f) : 430.0f;
 
-    // Estilização do Modal para seguir o tema translúcido/escuro dos cards
+    ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(modalW, 0.0f), ImGuiCond_Always);
+
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(20.0f, 18.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.1f);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f, 10.0f));
 
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.14f, 0.16f, 0.19f, 0.96f));
-    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.18f, 0.22f, 0.27f, 1.00f));
-    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.28f, 0.65f, 0.45f, 0.65f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.22f, 0.25f, 0.29f, 0.90f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.27f, 0.30f, 0.35f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.06f, 0.22f, 0.25f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.10f, 0.90f, 0.65f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.13f, 0.19f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.17f, 0.24f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.20f, 0.28f, 1.00f));
 
     if (ImGui::BeginPopupModal("Registrar Encaixe Rápido###ModalEncaixeRapidoUnico", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        ImGui::TextColored(ImVec4(0.75f, 0.85f, 0.80f, 1.0f), "Atendimento de Balcão (Sem Agendamento Prévio)");
+        ImGui::TextColored(ImVec4(0.16f, 0.95f, 0.70f, 1.00f), "+ ATENDIMENTO DE BALCÃO (ENCAIXE)");
+        ImGui::TextDisabled("Registro imediato sem agendamento prévio.");
         ImGui::Separator();
 
         bool bloqueadoPorHorarioProximo = false;
@@ -2228,52 +2490,55 @@ void RenderizarModalEncaixeRapido(sqlite3 *db)
                     sqlite3_finalize(stmtMin);
                 }
 
-                // Bloco visual de alerta ou bloqueio
-                ImVec4 corAlerta = bloqueadoPorHorarioProximo
-                                       ? ImVec4(0.45f, 0.15f, 0.15f, 0.55f)
-                                       : ImVec4(0.45f, 0.35f, 0.10f, 0.45f);
+                ImVec4 corAlertaBg = bloqueadoPorHorarioProximo
+                                         ? ImVec4(0.32f, 0.08f, 0.09f, 0.85f)
+                                         : ImVec4(0.30f, 0.22f, 0.05f, 0.85f);
+                ImVec4 corAlertaBorda = bloqueadoPorHorarioProximo
+                                            ? ImVec4(1.00f, 0.30f, 0.30f, 0.90f)
+                                            : ImVec4(1.00f, 0.78f, 0.20f, 0.90f);
 
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, corAlerta);
-                ImGui::BeginChild("AvisoAgendamentoEncaixe", ImVec2(-1.0f, 68.0f), true);
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, corAlertaBg);
+                ImGui::PushStyleColor(ImGuiCol_Border, corAlertaBorda);
+                ImGui::BeginChild("AvisoAgendamentoEncaixe", ImVec2(-1.0f, 68.0f), true, ImGuiWindowFlags_NoScrollbar);
 
                 if (bloqueadoPorHorarioProximo)
                 {
-                    ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "ENCAIXE BLOQUEADO: Agendamento em menos de 10 min!");
+                    ImGui::TextColored(ImVec4(1.0f, 0.38f, 0.38f, 1.0f), "ENCAIXE BLOQUEADO: Agendamento em menos de 10 min!");
                     ImGui::TextWrapped("Próximo: %s", proxAge.c_str());
                 }
                 else
                 {
-                    ImGui::TextColored(ImVec4(1.0f, 0.80f, 0.20f, 1.0f), "Atenção: Existe agendamento próximo");
+                    ImGui::TextColored(ImVec4(1.0f, 0.82f, 0.25f, 1.0f), "Atenção: Existe agendamento próximo");
                     ImGui::TextWrapped("Próximo: %s (verifique o tempo de corte)", proxAge.c_str());
                 }
 
                 ImGui::EndChild();
-                ImGui::PopStyleColor();
+                ImGui::PopStyleColor(2);
+                ImGui::PopStyleVar();
             }
         }
 
-        // Campos padronizados e centralizados (label acima do input)
-        ImGui::Text("Nome do Cliente *");
+        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Nome do Cliente *");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##enc_cliente", "Ex: Carlos Silva", ctx.nomeClienteEncaixe, sizeof(ctx.nomeClienteEncaixe));
 
         RenderizarBotoesRapidosServico(db, ctx.usuarioLogadoId, ctx.servicoEncaixe, sizeof(ctx.servicoEncaixe), &ctx.valorEncaixe);
 
-        ImGui::Text("Serviço Selecionado (ou digite avulso)");
+        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Serviço Selecionado (ou digite avulso)");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##enc_servico", "Clique acima ou digite aqui...", ctx.servicoEncaixe, sizeof(ctx.servicoEncaixe));
 
-        ImGui::Text("Valor (R$)");
+        ImGui::TextColored(ImVec4(0.80f, 0.88f, 0.94f, 1.0f), "Valor (R$)");
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputFloat("##enc_valor", &ctx.valorEncaixe, 5.0f, 10.0f, "%.2f");
 
         bool nomeValido = (strlen(ctx.nomeClienteEncaixe) > 0);
         bool podeConfirmar = nomeValido && !bloqueadoPorHorarioProximo;
 
-        // Mensagem de validação discreta sem quebrar o alinhamento dos botões
         if (!nomeValido && !bloqueadoPorHorarioProximo)
         {
-            ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.45f, 1.0f), "* Informe o nome do cliente para liberar.");
+            ImGui::TextColored(ImVec4(1.00f, 0.42f, 0.42f, 1.0f), "* Informe o nome do cliente para liberar.");
         }
         else
         {
@@ -2282,23 +2547,21 @@ void RenderizarModalEncaixeRapido(sqlite3 *db)
 
         ImGui::Separator();
 
-        // Cálculo de largura simétrica para os dois botões (50% / 50%)
         float larguraDisponivel = ImGui::GetContentRegionAvail().x;
         float espacamento = ImGui::GetStyle().ItemSpacing.x;
         float larguraBotao = (larguraDisponivel - espacamento) * 0.5f;
-        float alturaBotao = 34.0f;
+        float alturaBotao = 36.0f;
 
         if (!podeConfirmar)
         {
             ImGui::BeginDisabled();
         }
 
-        // Botão Confirmar (Verde padrão dos cards)
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.65f, 0.42f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.38f, 0.75f, 0.49f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.26f, 0.55f, 0.35f, 1.00f));
-
-        if (ImGui::Button("Confirmar Encaixe", ImVec2(larguraBotao, alturaBotao)))
+        if (BotaoModernoZN("Confirmar Encaixe",
+                           ImVec2(larguraBotao, alturaBotao),
+                           ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                           ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                           ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
         {
             if (ctx.cadeiraSelecionadaParaEncaixe != -1 && podeConfirmar)
             {
@@ -2324,7 +2587,6 @@ void RenderizarModalEncaixeRapido(sqlite3 *db)
                 ImGui::CloseCurrentPopup();
             }
         }
-        ImGui::PopStyleColor(3);
 
         if (!podeConfirmar)
         {
@@ -2333,23 +2595,21 @@ void RenderizarModalEncaixeRapido(sqlite3 *db)
 
         ImGui::SameLine();
 
-        // Botão Cancelar (Neutro/Escuro para não competir com o Confirmar)
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.35f, 0.38f, 0.42f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.65f, 0.28f, 0.28f, 1.00f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.55f, 0.22f, 0.22f, 1.00f));
-
-        if (ImGui::Button("Cancelar##enc", ImVec2(larguraBotao, alturaBotao)))
+        if (BotaoModernoZN("Cancelar##enc",
+                           ImVec2(larguraBotao, alturaBotao),
+                           ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                           ImVec4(0.45f, 0.16f, 0.18f, 1.00f),
+                           ImVec4(0.45f, 0.52f, 0.62f, 0.75f)))
         {
             ctx.cadeiraSelecionadaParaEncaixe = -1;
             ImGui::CloseCurrentPopup();
         }
-        ImGui::PopStyleColor(3);
 
         ImGui::EndPopup();
     }
 
-    ImGui::PopStyleColor(5);
-    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(6);
 }
 
 void RenderizarModalExcluirCadeira(sqlite3 *db)
@@ -2363,46 +2623,66 @@ void RenderizarModalExcluirCadeira(sqlite3 *db)
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     float telaW = ImGui::GetIO().DisplaySize.x;
     bool isMobileModal = (telaW < 450.0f);
-    float modalW = isMobileModal ? (telaW - 24.0f) : 410.0f;
+    float modalW = isMobileModal ? (telaW - 24.0f) : 420.0f;
 
     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(modalW, 0.0f), ImGuiCond_Always);
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.06f, 0.07f, 0.10f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.00f, 0.26f, 0.26f, 0.90f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.32f, 0.08f, 0.10f, 1.00f));
+
     if (ImGui::BeginPopupModal("Confirmar Exclusão###ModalExcluirBarbeiroUnico", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Seguranca: Confirmar Exclusao");
+        ImGui::TextColored(ImVec4(1.0f, 0.36f, 0.36f, 1.0f), "SEGURANÇA: CONFIRMAR EXCLUSÃO");
         ImGui::Separator();
         ImGui::Spacing();
 
         ImGui::TextWrapped("Deseja mesmo excluir a Cadeira ID: %d?", ctx.cadeiraSelecionadaID);
         ImGui::Spacing();
 
-        // --- BUFFER DE SINALIZACAO DE IMPACTO NO BANCO ---
         static char bufferAvisoExclusao[320] = "";
         snprintf(bufferAvisoExclusao, sizeof(bufferAvisoExclusao),
                  "ATENCAO: Ao excluir a Cadeira ID %d, todos os agendamentos e TODO o historico "
                  "de lucro/faturamento vinculados a ela serao apagados PERMANENTEMENTE do banco de dados!",
                  ctx.cadeiraSelecionadaID);
 
-        float altAviso = isMobileModal ? 112.0f : 86.0f;
+        float altAviso = isMobileModal ? 114.0f : 88.0f;
 
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.45f, 0.08f, 0.08f, 0.55f));
-        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.95f, 0.30f, 0.30f, 0.85f));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.32f, 0.06f, 0.07f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.00f, 0.30f, 0.30f, 0.90f));
         ImGui::BeginChild("##BufferAvisoExclusao", ImVec2(-FLT_MIN, altAviso), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "ALERTA DE EXCLUSAO DEFINITIVA:");
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "ALERTA DE EXCLUSÃO DEFINITIVA:");
         ImGui::TextWrapped("%s", bufferAvisoExclusao);
         ImGui::EndChild();
         ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar();
 
         ImGui::Spacing();
-        ImGui::TextWrapped("Insira a senha da sua conta CRM para confirmar:");
+        ImGui::TextColored(ImVec4(0.80f, 0.86f, 0.92f, 1.0f), "Insira a senha da sua conta CRM para confirmar:");
+        ImGui::Spacing();
+
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.2f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 8.0f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.11f, 0.16f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.11f, 0.15f, 0.21f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.00f, 0.35f, 0.35f, 0.70f));
 
         ImGui::SetNextItemWidth(-FLT_MIN);
-        ImGui::InputText("##inputDelPass", ctx.senhaExclusao, IM_ARRAYSIZE(ctx.senhaExclusao), ImGuiInputTextFlags_Password);
+        bool apertouEnter = ImGui::InputText("##inputDelPass", ctx.senhaExclusao, IM_ARRAYSIZE(ctx.senhaExclusao), ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue);
+
+        ImGui::PopStyleColor(3);
+        ImGui::PopStyleVar(3);
 
         if (!ctx.erroSenhaExclusao.empty())
         {
-            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "%s", ctx.erroSenhaExclusao.c_str());
+            ImGui::Spacing();
+            ImGui::TextColored(ImVec4(1.0f, 0.32f, 0.32f, 1.0f), "%s", ctx.erroSenhaExclusao.c_str());
         }
 
         ImGui::Spacing();
@@ -2410,9 +2690,12 @@ void RenderizarModalExcluirCadeira(sqlite3 *db)
 
         float btnW = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.18f, 0.18f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.90f, 0.22f, 0.22f, 1.0f));
-        if (ImGui::Button("Confirmar Exclusao##btnConfirmDel", ImVec2(btnW, 36.0f)))
+        if (BotaoModernoZN("Confirmar Exclusão##btnConfirmDel",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.58f, 0.12f, 0.14f, 0.96f),
+                           ImVec4(0.75f, 0.18f, 0.20f, 1.00f),
+                           ImVec4(1.00f, 0.35f, 0.35f, 0.90f)) ||
+            apertouEnter)
         {
             if (strlen(ctx.senhaExclusao) > 0)
             {
@@ -2436,7 +2719,6 @@ void RenderizarModalExcluirCadeira(sqlite3 *db)
                     char *erro = nullptr;
                     std::string idStr = std::to_string(ctx.cadeiraSelecionadaID);
 
-                    // Transacao segura: apaga lucro, agendamentos e a cadeira juntos
                     sqlite3_exec(db, "BEGIN TRANSACTION;", nullptr, nullptr, &erro);
 
                     std::string sqlDelFat = "DELETE FROM faturamento_historico WHERE barbeiro_id = " + idStr + ";";
@@ -2464,10 +2746,14 @@ void RenderizarModalExcluirCadeira(sqlite3 *db)
                 ctx.erroSenhaExclusao = "Digite a senha!";
             }
         }
-        ImGui::PopStyleColor(2);
 
         ImGui::SameLine();
-        if (ImGui::Button("Cancelar##btnCancelDel", ImVec2(btnW, 36.0f)))
+
+        if (BotaoModernoZN("Cancelar##btnCancelDel",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                           ImVec4(0.22f, 0.27f, 0.35f, 1.00f),
+                           ImVec4(0.40f, 0.48f, 0.58f, 0.75f)))
         {
             memset(ctx.senhaExclusao, 0, sizeof(ctx.senhaExclusao));
             ctx.erroSenhaExclusao.clear();
@@ -2476,6 +2762,9 @@ void RenderizarModalExcluirCadeira(sqlite3 *db)
 
         ImGui::EndPopup();
     }
+
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(3);
 }
 
 void RenderizarModalGerenciarCadeira(sqlite3 *db)
@@ -2497,10 +2786,22 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
     ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 
     ImDrawList *draw_list = ImGui::GetBackgroundDrawList();
-    draw_list->AddRectFilled(ImVec2(0, 0), displaySize, IM_COL32(0, 0, 0, 175));
+    draw_list->AddRectFilled(ImVec2(0, 0), displaySize, IM_COL32(0, 0, 0, 185));
 
+    // --- ESTILIZAÇÃO GLOBAL DO MODAL (SISTEMA ZN NEON) ---
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(isMobile ? 12.0f : 18.0f, 14.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.1f);
+
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.15f, 0.85f, 0.95f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.06f, 0.22f, 0.28f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.13f, 0.19f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.17f, 0.24f, 1.00f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.20f, 0.28f, 1.00f));
 
     if (ImGui::BeginPopupModal("Gerenciar Agenda###ModalGerenciarCadeiraUnico", NULL, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize))
     {
@@ -2549,44 +2850,56 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
         }
 
         // =========================================================================
-        // 1. BARRA SUPERIOR DE NAVEGAÇÃO (RESPONSIVA)
+        // 1. BARRA SUPERIOR DE NAVEGAÇÃO (RESPONSIVA - ESTILO SISTEMA ZN)
         // =========================================================================
         if (isMobile)
         {
             float topBtnW = (availW - spacing) * 0.5f;
-            if (BotaoCancelar("← Voltar", ImVec2(topBtnW, btnH)))
+            if (BotaoModernoZN("← Voltar",
+                               ImVec2(topBtnW, btnH),
+                               ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                               ImVec4(0.45f, 0.16f, 0.18f, 1.00f),
+                               ImVec4(0.45f, 0.52f, 0.62f, 0.75f)))
             {
                 ctx.mostrandoHistorico = false;
                 ImGui::CloseCurrentPopup();
             }
             ImGui::SameLine();
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.72f, 1.0f));
-            if (ImGui::Button(ctx.mostrandoHistorico ? "📅 Ver Agenda##btnHist" : "📜 Histórico##btnHist", ImVec2(topBtnW, btnH)))
+            if (BotaoModernoZN(ctx.mostrandoHistorico ? "📅 Ver Agenda##btnHist" : "📜 Histórico##btnHist",
+                               ImVec2(topBtnW, btnH),
+                               ImVec4(0.08f, 0.30f, 0.55f, 0.95f),
+                               ImVec4(0.12f, 0.42f, 0.74f, 1.00f),
+                               ImVec4(0.25f, 0.75f, 1.00f, 0.85f)))
             {
                 if (!ctx.mostrandoHistorico)
                     CarregarHistoricoCadeira(db, ctx.usuarioLogadoId, ctx.cadeiraSelecionadaID, 30);
                 ctx.mostrandoHistorico = !ctx.mostrandoHistorico;
             }
-            ImGui::PopStyleColor();
         }
         else
         {
-            if (BotaoCancelar("← Voltar / Fechar", ImVec2(165, btnH)))
+            if (BotaoModernoZN("← Voltar / Fechar",
+                               ImVec2(170.0f, btnH),
+                               ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                               ImVec4(0.45f, 0.16f, 0.18f, 1.00f),
+                               ImVec4(0.45f, 0.52f, 0.62f, 0.75f)))
             {
                 ctx.mostrandoHistorico = false;
                 ImGui::CloseCurrentPopup();
             }
 
-            float larguraBotaoHistorico = 225.0f;
+            float larguraBotaoHistorico = 232.0f;
             ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - larguraBotaoHistorico);
-            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.72f, 1.0f));
-            if (ImGui::Button(ctx.mostrandoHistorico ? "📅 Ver Agenda Atual##btnHist" : "📜 Ver Histórico de Serviços##btnHist", ImVec2(larguraBotaoHistorico, btnH)))
+            if (BotaoModernoZN(ctx.mostrandoHistorico ? "📅 Ver Agenda Atual##btnHist" : "📜 Ver Histórico de Serviços##btnHist",
+                               ImVec2(larguraBotaoHistorico, btnH),
+                               ImVec4(0.08f, 0.30f, 0.55f, 0.95f),
+                               ImVec4(0.12f, 0.42f, 0.74f, 1.00f),
+                               ImVec4(0.25f, 0.75f, 1.00f, 0.85f)))
             {
                 if (!ctx.mostrandoHistorico)
                     CarregarHistoricoCadeira(db, ctx.usuarioLogadoId, ctx.cadeiraSelecionadaID, 30);
                 ctx.mostrandoHistorico = !ctx.mostrandoHistorico;
             }
-            ImGui::PopStyleColor();
         }
 
         ImGui::Spacing();
@@ -2598,22 +2911,25 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
         // =========================================================================
         if (ctx.mostrandoHistorico)
         {
-            ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "📜 HISTÓRICO DE SERVIÇOS - CADEIRA #%d", ctx.cadeiraSelecionadaID);
+            ImGui::TextColored(ImVec4(0.25f, 0.88f, 1.0f, 1.0f), "📜 HISTÓRICO DE SERVIÇOS - CADEIRA #%d", ctx.cadeiraSelecionadaID);
             ImGui::Spacing();
 
             // KPIs do Histórico
-            float kpiW = availW; // Ocupa 100% da largura já que agora é um card só
+            float kpiW = availW;
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+            ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.06f, 0.16f, 0.14f, 0.95f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.16f, 0.92f, 0.62f, 0.75f));
 
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.11f, 0.20f, 0.14f, 1.0f));
-            // Altura ajustada para 64.0f para comportar as 2 linhas + padding da borda sem cortar o valor
             ImGui::BeginChild("CardHistHoje", ImVec2(kpiW, 64.0f), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
             ImGui::TextDisabled("Faturamento Hoje:");
-            ImGui::TextColored(ImVec4(0.25f, 1.0f, 0.45f, 1.0f), "R$ %.2f", faturamentoDiarioCadeira);
+            ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "R$ %.2f", faturamentoDiarioCadeira);
             ImGui::EndChild();
-            ImGui::PopStyleColor();
 
-            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(2);
+            ImGui::PopStyleVar(2);
+
+            ImGui::Spacing();
 
             static int opcaoPeriodo = 0;
             const char *periodos[] = {
@@ -2655,9 +2971,9 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
 
             if (isMobile)
             {
-                // Renderiza os cards direto no fluxo do modal (sem scroll duplo)
                 float innerW = availW;
                 ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
 
                 for (size_t idx = 0; idx < listaHistoricoCadeira.size(); idx++)
                 {
@@ -2676,28 +2992,31 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                         servicoLimpo = servicoLimpo.substr(0, posTel);
 
                     std::string cardHistId = "CardH_" + std::to_string(idx);
-                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.14f, 0.16f, 0.20f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.12f, 0.18f, 0.95f));
+                    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.65f, 0.80f, 0.45f));
 
-                    // ImGuiWindowFlags_NoScrollWithMouse repassa 100% da rolagem para o modal
                     if (ImGui::BeginChild(cardHistId.c_str(), ImVec2(innerW, 58.0f), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
                     {
                         float cW = ImGui::GetContentRegionAvail().x;
-                        ImGui::TextColored(ImVec4(0.95f, 0.96f, 0.98f, 1.0f), "%s", item.cliente.c_str());
+                        ImGui::TextColored(ImVec4(0.95f, 0.98f, 1.00f, 1.0f), "%s", item.cliente.c_str());
                         ImGui::SameLine(cW - 82.0f);
-                        ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.50f, 1.0f), "R$ %.2f", item.valor);
+                        ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "R$ %.2f", item.valor);
 
                         ImGui::TextDisabled("%s • %s", servicoLimpo.c_str(), item.data.c_str());
                     }
                     ImGui::EndChild();
-                    ImGui::PopStyleColor();
+                    ImGui::PopStyleColor(2);
                     ImGui::Spacing();
                 }
 
-                ImGui::PopStyleVar();
+                ImGui::PopStyleVar(2);
             }
             else
             {
-                // Tabela no Desktop
+                ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, ImVec4(0.08f, 0.15f, 0.22f, 1.00f));
+                ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.06f, 0.09f, 0.14f, 0.85f));
+                ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(0.08f, 0.12f, 0.18f, 0.85f));
+
                 if (ImGui::BeginTable("TabelaHistoricoCadeiraUnica", 4, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(availW, altHist)))
                 {
                     ImGui::TableSetupScrollFreeze(0, 1);
@@ -2728,13 +3047,15 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                         ImGui::TextUnformatted(servicoLimpo.c_str());
 
                         ImGui::TableSetColumnIndex(2);
-                        ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "R$ %.2f", item.valor);
+                        ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "R$ %.2f", item.valor);
 
                         ImGui::TableSetColumnIndex(3);
                         ImGui::TextDisabled("%s", item.data.c_str());
                     }
                     ImGui::EndTable();
                 }
+
+                ImGui::PopStyleColor(3);
             }
         }
         // =========================================================================
@@ -2742,12 +3063,16 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
         // =========================================================================
         else
         {
-            ImGui::TextColored(ImVec4(0.3f, 0.85f, 1.0f, 1.0f), "📅 AGENDA - CADEIRA / ESTAÇÃO #%d", ctx.cadeiraSelecionadaID);
+            ImGui::TextColored(ImVec4(0.25f, 0.88f, 1.0f, 1.0f), "📅 AGENDA - CADEIRA / ESTAÇÃO #%d", ctx.cadeiraSelecionadaID);
 
             if (isMobile)
             {
                 ImGui::Spacing();
-                if (ImGui::Button(expandirFormNovoAgend ? "▾ Ocultar Novo Agendamento" : "▸ + Novo Agendamento", ImVec2(-FLT_MIN, 34.0f)))
+                if (BotaoModernoZN(expandirFormNovoAgend ? "▾ Ocultar Novo Agendamento" : "▸ + Novo Agendamento",
+                                   ImVec2(-FLT_MIN, 34.0f),
+                                   ImVec4(0.08f, 0.16f, 0.24f, 0.95f),
+                                   ImVec4(0.12f, 0.24f, 0.35f, 1.00f),
+                                   ImVec4(0.20f, 0.78f, 0.95f, 0.70f)))
                 {
                     expandirFormNovoAgend = !expandirFormNovoAgend;
                 }
@@ -2760,16 +3085,17 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
             // ---------------------------------------------------------------------
             if (!isMobile || expandirFormNovoAgend)
             {
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.13f, 0.15f, 0.18f, 1.0f));
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.07f, 0.11f, 0.16f, 0.96f));
+                ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.14f, 0.75f, 0.78f, 0.55f));
                 ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.2f);
 
-                float formCardH = isMobile ? 385.0f : 310.0f;
+                float formCardH = isMobile ? 388.0f : 312.0f;
                 if (ImGui::BeginChild("CardNovoAgendamento", ImVec2(availW, formCardH), true))
                 {
-                    ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "✨ Novo Agendamento / Cadastro Rápido");
+                    ImGui::TextColored(ImVec4(0.20f, 0.95f, 0.70f, 1.0f), "✨ Novo Agendamento / Cadastro Rápido");
                     ImGui::Spacing();
 
-                    // Botões rápidos de serviço (com quebra de linha automática para não estourar no celular)
                     RenderizarBotoesRapidosServico(db, ctx.usuarioLogadoId, ctx.obsServico, sizeof(ctx.obsServico), &ctx.valorServico);
                     ImGui::Spacing();
 
@@ -2793,7 +3119,6 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                         ImGui::SetNextItemWidth(-FLT_MIN);
                         ImGui::InputTextWithHint("##inputObs", "✂️ Serviço / Observação...", ctx.obsServico, IM_ARRAYSIZE(ctx.obsServico));
 
-                        // Data e Horário Proporcionais à Largura do Celular
                         float wData = innerCardW * 0.54f;
                         float wHora = (innerCardW - wData - spacing * 2.0f) * 0.5f;
 
@@ -2899,7 +3224,11 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                     }
 
                     ImGui::Spacing();
-                    if (BotaoSucesso("✅ Confirmar Agendamento##btnSalvarAgend", ImVec2(-FLT_MIN, btnH)))
+                    if (BotaoModernoZN("✅ Confirmar Agendamento##btnSalvarAgend",
+                                       ImVec2(-FLT_MIN, btnH),
+                                       ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                                       ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                                       ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
                     {
                         if (strlen(ctx.nomeCliente) > 0)
                         {
@@ -2973,8 +3302,8 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                     }
                 }
                 ImGui::EndChild();
-                ImGui::PopStyleVar();
-                ImGui::PopStyleColor();
+                ImGui::PopStyleVar(2);
+                ImGui::PopStyleColor(2);
             }
 
             if (!ctx.mensagemErroConflito.empty())
@@ -3001,10 +3330,14 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                     if (f > 0)
                         ImGui::SameLine();
                     bool ativo = (ctx.filtroAgenda == f);
-                    ImGui::PushStyleColor(ImGuiCol_Button, ativo ? ImVec4(0.20f, 0.55f, 0.85f, 1.0f) : ImVec4(0.18f, 0.20f, 0.24f, 1.0f));
-                    if (ImGui::Button(nomesFiltro[f], ImVec2(fBtnW, 30.0f)))
+                    if (BotaoModernoZN(nomesFiltro[f],
+                                       ImVec2(fBtnW, 30.0f),
+                                       ativo ? ImVec4(0.08f, 0.45f, 0.65f, 1.0f) : ImVec4(0.10f, 0.14f, 0.20f, 0.95f),
+                                       ativo ? ImVec4(0.12f, 0.58f, 0.82f, 1.0f) : ImVec4(0.16f, 0.22f, 0.30f, 1.00f),
+                                       ativo ? ImVec4(0.25f, 0.85f, 1.00f, 0.90f) : ImVec4(0.25f, 0.32f, 0.42f, 0.50f)))
+                    {
                         ctx.filtroAgenda = f;
-                    ImGui::PopStyleColor();
+                    }
                 }
             }
             else
@@ -3139,20 +3472,21 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
             {
                 float innerW = availW;
                 ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 8.0f);
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.1f);
 
                 for (const auto &ag : listaAgendamentos)
                 {
                     std::string cardId = "CardAgendItem_" + std::to_string(ag.id);
-                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.14f, 0.16f, 0.20f, 1.0f));
+                    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.08f, 0.12f, 0.18f, 0.95f));
+                    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(ag.cor.x, ag.cor.y, ag.cor.z, 0.55f));
 
-                    // Card compacto (98px) sem scroll interno
                     if (ImGui::BeginChild(cardId.c_str(), ImVec2(innerW, 98.0f), true, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
                     {
                         float cW = ImGui::GetContentRegionAvail().x;
 
-                        ImGui::TextColored(ImVec4(0.96f, 0.97f, 1.0f, 1.0f), "👤 %s", ag.cliente.c_str());
+                        ImGui::TextColored(ImVec4(0.96f, 0.98f, 1.0f, 1.0f), "👤 %s", ag.cliente.c_str());
                         ImGui::SameLine(cW - 82.0f);
-                        ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.50f, 1.0f), "R$ %.2f", ag.valor);
+                        ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "R$ %.2f", ag.valor);
 
                         ImGui::TextColored(ag.cor, "🕒 %s", ag.dataHora.c_str());
                         ImGui::SameLine(0, 8);
@@ -3161,7 +3495,11 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                         ImGui::Spacing();
 
                         float actBtnW = (cW - spacing) * 0.5f;
-                        if (BotaoSucesso("✅ Feito##btnFeitoM", ImVec2(actBtnW, 30.0f)))
+                        if (BotaoModernoZN("✅ Feito##btnFeitoM",
+                                           ImVec2(actBtnW, 30.0f),
+                                           ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                                           ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                                           ImVec4(0.16f, 0.95f, 0.70f, 0.85f)))
                         {
                             idParaConcluir = ag.id;
                             clienteConcluir = ag.cliente;
@@ -3170,20 +3508,28 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                             dataHoraConcluir = !ag.dataHora.empty() ? ag.dataHora : dataHojeStr;
                         }
                         ImGui::SameLine();
-                        if (BotaoCancelar("🗑️ Excluir##btnDelM", ImVec2(actBtnW, 30.0f)))
+                        if (BotaoModernoZN("🗑️ Excluir##btnDelM",
+                                           ImVec2(actBtnW, 30.0f),
+                                           ImVec4(0.52f, 0.12f, 0.14f, 0.95f),
+                                           ImVec4(0.68f, 0.18f, 0.20f, 1.00f),
+                                           ImVec4(1.00f, 0.35f, 0.35f, 0.80f)))
                         {
                             idParaExcluir = ag.id;
                         }
                     }
                     ImGui::EndChild();
-                    ImGui::PopStyleColor();
+                    ImGui::PopStyleColor(2);
                     ImGui::Spacing();
                 }
 
-                ImGui::PopStyleVar();
+                ImGui::PopStyleVar(2);
             }
             else
             {
+                ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, ImVec4(0.08f, 0.15f, 0.22f, 1.00f));
+                ImGui::PushStyleColor(ImGuiCol_TableRowBg, ImVec4(0.06f, 0.09f, 0.14f, 0.85f));
+                ImGui::PushStyleColor(ImGuiCol_TableRowBgAlt, ImVec4(0.08f, 0.12f, 0.18f, 0.85f));
+
                 if (ImGui::BeginTable("TabelaAgendamentos", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(availW, altLista)))
                 {
                     ImGui::TableSetupScrollFreeze(0, 1);
@@ -3191,7 +3537,7 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                     ImGui::TableSetupColumn("Telefone / Obs", ImGuiTableColumnFlags_WidthStretch);
                     ImGui::TableSetupColumn("Valor", ImGuiTableColumnFlags_WidthFixed, 85.0f);
                     ImGui::TableSetupColumn("Data/Hora", ImGuiTableColumnFlags_WidthFixed, 145.0f);
-                    ImGui::TableSetupColumn("Ações", ImGuiTableColumnFlags_WidthFixed, 145.0f);
+                    ImGui::TableSetupColumn("Ações", ImGuiTableColumnFlags_WidthFixed, 148.0f);
                     ImGui::TableHeadersRow();
 
                     for (const auto &ag : listaAgendamentos)
@@ -3206,13 +3552,17 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                         ImGui::TextUnformatted(ag.servico.c_str());
 
                         ImGui::TableSetColumnIndex(2);
-                        ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.4f, 1.0f), "R$ %.2f", ag.valor);
+                        ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "R$ %.2f", ag.valor);
 
                         ImGui::TableSetColumnIndex(3);
                         ImGui::TextColored(ag.cor, "%s", ag.dataHora.c_str());
 
                         ImGui::TableSetColumnIndex(4);
-                        if (BotaoSucesso("Feito##btnFeito", ImVec2(62, 24)))
+                        if (BotaoModernoZN("Feito##btnFeito",
+                                           ImVec2(64.0f, 24.0f),
+                                           ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                                           ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                                           ImVec4(0.16f, 0.95f, 0.70f, 0.85f)))
                         {
                             idParaConcluir = ag.id;
                             clienteConcluir = ag.cliente;
@@ -3223,7 +3573,11 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
 
                         ImGui::SameLine();
 
-                        if (BotaoCancelar("Excluir##btnDel", ImVec2(66, 24)))
+                        if (BotaoModernoZN("Excluir##btnDel",
+                                           ImVec2(68.0f, 24.0f),
+                                           ImVec4(0.52f, 0.12f, 0.14f, 0.95f),
+                                           ImVec4(0.68f, 0.18f, 0.20f, 1.00f),
+                                           ImVec4(1.00f, 0.35f, 0.35f, 0.80f)))
                         {
                             idParaExcluir = ag.id;
                         }
@@ -3232,6 +3586,8 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
                     }
                     ImGui::EndTable();
                 }
+
+                ImGui::PopStyleColor(3);
             }
 
             // ---------------------------------------------------------------------
@@ -3283,13 +3639,14 @@ void RenderizarModalGerenciarCadeira(sqlite3 *db)
             ImGui::Spacing();
             ImGui::Text("Total Previsto no Filtro:");
             ImGui::SameLine();
-            ImGui::TextColored(ImVec4(0.25f, 1.0f, 0.45f, 1.0f), "R$ %.2f", lucroTotalCadeira);
+            ImGui::TextColored(ImVec4(0.20f, 0.98f, 0.62f, 1.0f), "R$ %.2f", lucroTotalCadeira);
         }
 
         ImGui::EndPopup();
     }
 
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(6);
+    ImGui::PopStyleVar(6);
 }
 
 void RenderizarModalAdicionarFoto(sqlite3 *db)
@@ -3301,28 +3658,58 @@ void RenderizarModalAdicionarFoto(sqlite3 *db)
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     float telaW = ImGui::GetIO().DisplaySize.x;
-    float modalW = (telaW < 420.0f) ? (telaW - 24.0f) : 400.0f;
+    float modalW = (telaW < 420.0f) ? (telaW - 24.0f) : 420.0f;
 
     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(modalW, 0.0f), ImGuiCond_Always);
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18.0f, 16.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.5f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.05f, 0.08f, 0.12f, 0.98f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.18f, 0.78f, 0.95f, 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_TitleBgActive, ImVec4(0.06f, 0.22f, 0.28f, 1.00f));
+
     if (ImGui::BeginPopupModal("Alterar Foto do Barbeiro##modalFoto", &ctx.modalAdicionarFoto, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove))
     {
-        ImGui::TextWrapped("Informe o caminho ou selecione a imagem do barbeiro:");
+        std::string termoProf = ctx.nomeProfissional.empty() ? "Profissional" : ctx.nomeProfissional;
+
+        ImGui::TextColored(ImVec4(0.25f, 0.85f, 1.00f, 1.00f), "📷 FOTO DE FUNDO - %s", ParaMaiusculoPT(termoProf).c_str());
+        ImGui::Spacing();
+        ImGui::Separator();
         ImGui::Spacing();
 
-        float btnProcurarW = 95.0f;
+        ImGui::TextColored(ImVec4(0.75f, 0.82f, 0.90f, 1.00f), "Informe o caminho ou selecione a imagem:");
+        ImGui::Spacing();
+
+        float btnProcurarW = 104.0f;
         float inputW = ImGui::GetContentRegionAvail().x - btnProcurarW - ImGui::GetStyle().ItemSpacing.x;
         if (inputW < 100.0f)
             inputW = 100.0f;
 
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.2f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, 7.0f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.13f, 0.19f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.10f, 0.17f, 0.24f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.20f, 0.28f, 1.00f));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.22f, 0.78f, 0.95f, 0.70f));
+
         ImGui::SetNextItemWidth(inputW);
         ImGui::InputText("##caminhoFotoInput", ctx.caminhoFotoInput, sizeof(ctx.caminhoFotoInput));
+
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar(3);
 
         ImGui::SameLine();
 
         // Botão para abrir o seletor de arquivos do Windows
-        if (ImGui::Button("Procurar...##btnArquivo", ImVec2(btnProcurarW, 0.0f)))
+        float alturaInput = ImGui::GetFrameHeight() + 4.0f;
+        if (BotaoModernoZN("📂 Procurar##btnArquivo",
+                           ImVec2(btnProcurarW, alturaInput),
+                           ImVec4(0.08f, 0.30f, 0.55f, 0.95f),
+                           ImVec4(0.12f, 0.42f, 0.74f, 1.00f),
+                           ImVec4(0.25f, 0.75f, 1.00f, 0.85f)))
         {
             OPENFILENAMEA ofn;
             char szFile[260] = {0};
@@ -3345,16 +3732,20 @@ void RenderizarModalAdicionarFoto(sqlite3 *db)
             }
         }
 
+        ImGui::Spacing();
         ImGui::TextDisabled("Exemplo: C:\\fotos\\barbeiro.png");
+        ImGui::Spacing();
         ImGui::Separator();
         ImGui::Spacing();
 
         float btnW = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
 
         // Botão Salvar
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.2f, 0.6f, 0.3f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.7f, 0.4f, 1.0f));
-        if (ImGui::Button("Salvar Foto", ImVec2(btnW, 36.0f)))
+        if (BotaoModernoZN("✅ Salvar Foto",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.06f, 0.48f, 0.36f, 0.96f),
+                           ImVec4(0.09f, 0.62f, 0.47f, 1.00f),
+                           ImVec4(0.16f, 0.95f, 0.70f, 0.90f)))
         {
             std::string sqlUpdate = "UPDATE barbeiros SET foto_path = ? WHERE id = ?;";
             sqlite3_stmt *stmt = nullptr;
@@ -3375,12 +3766,15 @@ void RenderizarModalAdicionarFoto(sqlite3 *db)
             ctx.modalAdicionarFoto = false;
             ImGui::CloseCurrentPopup();
         }
-        ImGui::PopStyleColor(2);
 
         ImGui::SameLine();
 
         // Botão Cancelar
-        if (ImGui::Button("Cancelar", ImVec2(btnW, 36.0f)))
+        if (BotaoModernoZN("Cancelar",
+                           ImVec2(btnW, 36.0f),
+                           ImVec4(0.14f, 0.18f, 0.24f, 0.95f),
+                           ImVec4(0.22f, 0.27f, 0.35f, 1.00f),
+                           ImVec4(0.40f, 0.48f, 0.58f, 0.75f)))
         {
             ctx.modalAdicionarFoto = false;
             ImGui::CloseCurrentPopup();
@@ -3388,6 +3782,9 @@ void RenderizarModalAdicionarFoto(sqlite3 *db)
 
         ImGui::EndPopup();
     }
+
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar(3);
 }
 
 void FecharModaisBarbearia()
