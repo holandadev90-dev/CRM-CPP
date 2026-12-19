@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema ZN — Gestão Inteligente</title>
+    <!-- Conecta o arquivo de visual (CSS) -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+    <!-- CABEÇALHO -->
+    <header class="topo">
+        <div class="container topo-conteudo">
+            <img src="assets/logo.png" alt="Sistema ZN" class="logo">
+            <nav class="menu">
+                <a href="#apresentacao">Início</a>
+                <a href="#nichos">Nichos</a>
+                <a href="#planos">Planos</a>
+                <button class="btn-entrar" onclick="abrirLogin()">Entrar</button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- APRESENTAÇÃO (Mais limpa, com botão para o vídeo) -->
+    <section id="apresentacao" class="hero">
+        <div class="container">
+            <h1>Gestão simples, rápida e feita para o seu negócio.</h1>
+            <p>Controle de agenda, caixa, clientes e pagamentos via Pix em um só lugar.</p>
+            <a href="#videos" class="btn-video">Ver demonstração</a>
+        </div>
+    </section>
+
+    <!-- NICHOS -->
+    <section id="nichos" class="secao">
+        <div class="container">
+            <h2>Soluções por Segmento</h2>
+            <div class="grid-cards">
+                <div class="card ativo">
+                    <h3>Barbearia</h3>
+                    <p>Disponível agora</p>
+                </div>
+                <div class="card">
+                    <h3>Salão / Estética</h3>
+                    <p>Em breve</p>
+                </div>
+                <div class="card">
+                    <h3>Clínica / Consultório</h3>
+                    <p>Em breve</p>
+                </div>
+                <div class="card">
+                    <h3>Restaurante / Lanchonete</h3>
+                    <p>Em breve</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- BIBLIOTECA DE VÍDEOS (Cards pequenos) -->
+    <section id="videos" class="secao">
+        <div class="container">
+            <h2>Veja o Sistema ZN na prática</h2>
+            <p class="subtitulo">Escolha uma demonstração abaixo para assistir.</p>
+
+            <div class="video-grid">
+                <!-- Card 1 -->
+                <div class="video-card">
+                    <div class="video-badge">Disponível</div>
+                    <h3>Módulo Barbearia</h3>
+                    <p>Fluxo completo: login, agendamento de cadeiras, caixa e controle financeiro.</p>
+                    <button class="btn-assistir" onclick="abrirVideo('assets/video.mp4', 'Módulo Barbearia')">
+                        ▶ Assistir vídeo
+                    </button>
+                </div>
+
+                <!-- Quando gravar novos vídeos, é só copiar o bloco .video-card acima e mudar o nome/caminho/descrição -->
+            </div>
+        </div>
+    </section>
+
+    <!-- MODAL DE VÍDEO (Abre centralizado sem estourar a tela) -->
+    <div id="modalVideo" class="modal" onclick="fecharVideoFora(event)">
+        <div class="modal-conteudo modal-video-conteudo">
+            <span class="fechar" onclick="fecharVideo()">&times;</span>
+            <h3 id="tituloModalVideo">Demonstração</h3>
+            <video id="playerModalVideo" controls></video>
+        </div>
+    </div>
+
+    <!-- MODAL DE LOGIN (Começa escondido) -->
+    <div id="modalLogin" class="modal">
+        <div class="modal-conteudo">
+            <span class="fechar" onclick="fecharLogin()">&times;</span>
+            <h2>Acessar Sistema ZN</h2>
+            <form id="formLogin">
+                <input type="text" placeholder="Usuário" required>
+                <input type="password" placeholder="Senha" required>
+                <button type="submit" class="btn-entrar">Entrar</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Conecta o arquivo de comportamento (JS) -->
+    <script src="js/script.js"></script>
+</body>
+
+</html>
